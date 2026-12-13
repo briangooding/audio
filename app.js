@@ -30,7 +30,7 @@ function notify(msg, { error = false, sticky = false } = {}) {
 function clearNotice() { $('notice').hidden = true; }
 
 /* ---------- busy overlay (progress while importing / processing) ---------- */
-const APP_VERSION = '3';
+const APP_VERSION = '4';
 const busy = {
   show(title) { $('busy-title').textContent = title; this.set('', null); $('busy').hidden = false; },
   /* frac: 0..1 for a real bar, null for an animated "working" bar */
@@ -255,7 +255,8 @@ async function finishRecording() {
 async function saveBlob(blob, name, hint = {}) {
   const buf = await decode(blob, hint);
   const item = { id: Date.now() + '-' + Math.random().toString(36).slice(2, 7), name, created: Date.now(),
-                 blob, duration: buf.duration, channels: hint.channels || buf.numberOfChannels, rate: hint.rate || 0 };
+                 blob, duration: buf.duration, channels: hint.channels || buf.numberOfChannels, rate: hint.rate || 0,
+                 src: hint.src || '', offset: hint.offset || 0 };
   try { await dbPut(item); } catch (_) { notify('Couldn’t save to device storage; editing this session only.', { error: true }); }
   item._buf = buf;
   return item;
@@ -284,15 +285,15 @@ function probeDuration(blob) {
     a.src = u;
   });
 }
-async function decode(blob, hint = {}) {
+async function decode(blob, hint = {}, forceRate = 0, quiet = false) {
   let secs = hint.duration || (await probeDuration(blob)) || (blob.size * 8) / 128000; // last resort: assume 128 kbps
-  const ch = hint.channels || 2, rate = pickRate(secs, ch, hint.rate || 48000);
+  const ch = hint.channels || 2, rate = forceRate || pickRate(secs, ch, hint.rate || 48000);
   if (secs > maxSecsFor(ch) * 1.02) {
     throw new Error(`this audio is ${Math.round(secs / 60)} min long; the editor can open about ${Math.floor(maxSecsFor(ch) / 60)} min at a time`);
   }
   if (blob.size > 250e6) throw new Error('That file is too large to process on this device.');
   stage(`decoding ${Math.round(secs / 60)} min of audio at ${rate} Hz`);
-  busy.set(`Decoding ${Math.round(secs / 60) || '<1'} min of audio… keep this screen open`, null);
+  if (!quiet) busy.set(`Decoding ${Math.round(secs / 60) || '<1'} min of audio… keep this screen open`, null);
   const ab = await blob.arrayBuffer();
   const OAC = window.OfflineAudioContext || window.webkitOfflineAudioContext;
   const oc = new OAC(2, 1, rate); // decodeAudioData resamples to this context's rate
@@ -338,6 +339,7 @@ async function topBox(file, want) {
   }
   return null;
 }
+const PAD = 1.5; // seconds of overlap kept at each cut
 const AAC_RATES = [96000, 88200, 64000, 48000, 44100, 32000, 24000, 22050, 16000, 12000, 11025, 8000, 7350];
 
 /* onProgress(frac, text); pickRange(info) may return {from, len} in seconds (or null to cancel). */
@@ -387,7 +389,11 @@ async function extractAac(file, onProgress = () => {}, pickRange = async () => (
       if (!r) throw new Error('cancelled');
       from = clamp(r.from || 0, 0, Math.max(0, total - maxSecs)); lenSecs = Math.min(maxSecs, total - from); // never start so late that only a sliver is left
     }
-    const s0 = Math.floor((from * rate) / 1024), s1 = Math.min(count, s0 + Math.ceil((lenSecs * rate) / 1024));
+    // Pad each cut by PAD seconds so neighbouring pieces overlap; merging then lines them up exactly.
+    const endAt = from + lenSecs;
+    const fromP = from > 0 ? Math.max(0, from - PAD) : 0, toP = endAt < total - 0.01 ? Math.min(total, endAt + PAD) : total;
+    const s0 = Math.floor((fromP * rate) / 1024), s1 = Math.min(count, Math.ceil((toP * rate) / 1024));
+    lenSecs = ((s1 - s0) * 1024) / rate;
 
     const blobs = []; let pend = [], pendBytes = 0, sample = 0, run = 0;
     const flush = () => { if (pend.length) { blobs.push(new Blob(pend)); pend = []; pendBytes = 0; } };
@@ -422,7 +428,7 @@ async function extractAac(file, onProgress = () => {}, pickRange = async () => (
     flush();
     if (!blobs.length) return null;
     onProgress(1, 'Extracting audio… 100%');
-    return { blob: new Blob(blobs, { type: 'audio/aac' }), duration: lenSecs, channels, rate, offset: from, total };
+    return { blob: new Blob(blobs, { type: 'audio/aac' }), duration: lenSecs, channels, rate, offset: (s0 * 1024) / rate, total };
   }
   return null; // no audio track
 }
@@ -463,28 +469,38 @@ for (const id of ['opt-raw', 'opt-alive']) {
 }
 
 /* import any audio (or video's audio track) */
+/* Import one file into the library. Returns the item, or null if the user cancelled. Throws on failure. */
+async function importFile(f) {
+  busy.show('Importing');
+  busy.set(`Preparing ${(f.size / 1048576).toFixed(0)} MB file…`, null);
+  stage('reading the file');
+  let blob = f, hint = {}, name = f.name.replace(/\.[^.]+$/, '');
+  // For MP4/MOV (screen recordings, m4a) keep only the AAC audio: small, and the video never gets loaded.
+  try {
+    const x = await extractAac(f, (fr, t) => busy.set(t, fr), async (info) => {
+      busy.hide();
+      const mins = (s) => Math.round(s / 60);
+      const ans = prompt(`This recording has ${mins(info.duration)} min of audio. The editor can open about ${mins(info.maxSecs)} min at a time.\n\nStart importing at which minute? (0 to ${Math.max(0, mins(info.duration - info.maxSecs))})`, '0');
+      busy.show('Importing');
+      if (ans === null) return null;
+      return { from: Math.max(0, parseFloat(ans) || 0) * 60 };
+    });
+    if (x) {
+      blob = x.blob;
+      hint = { duration: x.duration, channels: x.channels, rate: x.rate, offset: x.offset, src: `${f.name}|${f.size}|${f.lastModified}` };
+      if (x.total > x.duration + 3) name += ` (from ${Math.round(x.offset / 60)} min)`;
+    }
+  } catch (err) { if (err && err.message === 'cancelled') { busy.hide(); stage(null); return null; } /* else fall back to whole-file decode */ }
+  const item = await saveBlob(blob, name, hint);
+  busy.hide();
+  return item;
+}
 $('import').addEventListener('change', async (e) => {
   const f = e.target.files[0]; e.target.value = '';
   if (!f) return;
-  busy.show('Importing');
   try {
-    busy.set(`Preparing ${(f.size / 1048576).toFixed(0)} MB file…`, null);
-    stage('reading the file');
-    let blob = f, hint = {}, name = f.name.replace(/\.[^.]+$/, '');
-    // For MP4/MOV (screen recordings, m4a) keep only the AAC audio: small, and the video never gets loaded.
-    try {
-      const x = await extractAac(f, (fr, t) => busy.set(t, fr), async (info) => {
-        busy.hide();
-        const mins = (s) => Math.round(s / 60);
-        const ans = prompt(`This recording has ${mins(info.duration)} min of audio. The editor can open about ${mins(info.maxSecs)} min at a time.\n\nStart importing at which minute? (0 to ${Math.max(0, mins(info.duration - info.maxSecs))})`, '0');
-        busy.show('Importing');
-        if (ans === null) return null;
-        return { from: Math.max(0, parseFloat(ans) || 0) * 60 };
-      });
-      if (x) { blob = x.blob; hint = { duration: x.duration, channels: x.channels, rate: x.rate }; if (x.offset) name += ` (from ${Math.round(x.offset / 60)} min)`; }
-    } catch (err) { if (err && err.message === 'cancelled') { busy.hide(); stage(null); return; } /* else fall back to whole-file decode */ }
-    const item = await saveBlob(blob, name, hint);
-    busy.hide(); await renderLibrary(); openEditor(item);
+    const item = await importFile(f);
+    if (item) { await renderLibrary(); openEditor(item); }
   } catch (err) {
     busy.hide(); stage(null);
     notify('Couldn’t import that file: ' + (err && err.message || 'unsupported format') + '.', { error: true });
@@ -509,14 +525,13 @@ async function openEditor(item) {
   $('name').value = item.name;
   $('total').textContent = 'Total ' + fmt(ed.buf.duration, 1);
   $('result').hidden = true; $('progress').hidden = true;
-  $('view-home').hidden = true; $('view-edit').hidden = false;
-  window.scrollTo(0, 0);
+  showOnly('view-edit');
   setAudioSession('playback');
   layoutWave();
 }
 function closeEditor() {
   stopPlayback();
-  $('view-edit').hidden = true; $('view-home').hidden = false;
+  showOnly('view-home');
   setAudioSession('auto');
   renderLibrary();
 }
@@ -750,6 +765,181 @@ $('export').onclick = async () => {
 $('share').onclick = async () => {
   try { await navigator.share({ files: [outFile], title: outFile.name }); }
   catch (e) { if (e.name !== 'AbortError') notify('Sharing failed – use Download instead.', { error: true }); }
+};
+
+/* =====================================================================
+   MERGE
+   Pieces are decoded one at a time (memory stays flat) and streamed straight into the MP3 encoder.
+   Pieces cut from the same recording carry their position in it, so they're lined up sample-exactly
+   inside their overlap and blended there: no gap, no repeat, no click.
+   ===================================================================== */
+const mg = { items: [], out: null };
+
+function showOnly(id) { for (const v of ['view-home', 'view-edit', 'view-merge']) $(v).hidden = v !== id; window.scrollTo(0, 0); }
+function openMerge() { stopPlayback(); mg.items = []; $('m-result').hidden = true; $('merge-picker').hidden = true; showOnly('view-merge'); renderMerge(); }
+function closeMerge() { showOnly('view-home'); renderLibrary(); }
+$('open-merge').onclick = openMerge;
+$('merge-back').onclick = closeMerge;
+
+function pieceLink(a, b) { // how piece b follows piece a, when both come from the same recording
+  if (!a.src || a.src !== b.src) return null;
+  return a.offset + a.duration - b.offset; // >0 overlap seconds, <0 gap
+}
+function renderMerge() {
+  const ol = $('merge-list'); ol.innerHTML = '';
+  mg.items.forEach((it, i) => {
+    const li = document.createElement('li');
+    const meta = document.createElement('div'); meta.className = 'meta';
+    const nm = document.createElement('div'); nm.className = 'nm'; nm.textContent = `${i + 1}. ${it.name}`;
+    const sub = document.createElement('div'); sub.className = 'hint';
+    sub.textContent = `${fmt(it.duration, 0)} · ${it.channels === 1 ? 'mono' : 'stereo'}`;
+    meta.append(nm, sub);
+    const mk = (txt, label, fn, dis) => { const b = document.createElement('button'); b.className = 'del'; b.textContent = txt; b.setAttribute('aria-label', label); b.disabled = !!dis; b.onclick = fn; return b; };
+    li.append(meta,
+      mk('↑', 'Move up', () => { [mg.items[i - 1], mg.items[i]] = [mg.items[i], mg.items[i - 1]]; renderMerge(); }, i === 0),
+      mk('↓', 'Move down', () => { [mg.items[i + 1], mg.items[i]] = [mg.items[i], mg.items[i + 1]]; renderMerge(); }, i === mg.items.length - 1),
+      mk('✕', 'Remove', () => { mg.items.splice(i, 1); renderMerge(); }));
+    ol.append(li);
+  });
+  // tell the user how each join will behave
+  const notes = [];
+  for (let i = 1; i < mg.items.length; i++) {
+    const d = pieceLink(mg.items[i - 1], mg.items[i]);
+    if (d === null) notes.push(`Join ${i}: different recordings, joined end to start with a short crossfade.`);
+    else if (d >= 0.2) notes.push(`Join ${i}: ✓ overlaps by ${d.toFixed(1)} s, will be aligned exactly.`);
+    else if (d > -0.05) notes.push(`Join ${i}: ✓ pieces touch, will be joined seamlessly.`);
+    else notes.push(`Join ${i}: ⚠ ${fmt(-d, 0)} of the original is missing between these pieces. Import the part in between, or it will be skipped.`);
+  }
+  $('merge-warn').innerHTML = ''; notes.forEach((t) => { const p = document.createElement('div'); p.textContent = t; $('merge-warn').append(p); });
+  $('merge-go').disabled = mg.items.length < 2;
+  $('merge-empty').hidden = mg.items.length > 0;
+}
+
+$('merge-add-lib').onclick = async () => {
+  const pk = $('merge-picker');
+  if (!pk.hidden) { pk.hidden = true; return; }
+  const all = (await dbAll()).sort((x, y) => y.created - x.created);
+  pk.innerHTML = '';
+  if (!all.length) pk.innerHTML = '<li class="hint">Your library is empty. Use “Import a file”.</li>';
+  for (const it of all) {
+    const li = document.createElement('li');
+    const meta = document.createElement('div'); meta.className = 'meta';
+    meta.innerHTML = '<div class="nm"></div><div class="hint"></div>';
+    meta.firstChild.textContent = it.name; meta.lastChild.textContent = fmt(it.duration, 0);
+    const add = document.createElement('button'); add.className = 'btn small'; add.textContent = 'Add';
+    add.onclick = () => { mg.items.push(it); renderMerge(); };
+    li.append(meta, add); pk.append(li);
+  }
+  pk.hidden = false;
+};
+$('merge-import').addEventListener('change', async (e) => {
+  const f = e.target.files[0]; e.target.value = '';
+  if (!f) return;
+  try { const it = await importFile(f); if (it) { delete it._buf; mg.items.push(it); renderMerge(); } }
+  catch (err) { busy.hide(); stage(null); notify('Couldn’t import that file: ' + (err && err.message || 'unsupported format') + '.', { error: true }); }
+});
+
+/* Streams Int16 PCM into lamejs without ever holding the whole mix in memory. */
+function makeMp3Stream(chs, sr, kbps) {
+  const enc = new lamejs.Mp3Encoder(chs, sr, kbps), parts = [], BLOCK = 1152 * 8;
+  let last = performance.now();
+  const i16 = (src, a, b) => { const o = new Int16Array(b - a); for (let i = 0; i < o.length; i++) { const s = clamp(src[a + i], -1, 1); o[i] = s < 0 ? s * 0x8000 : s * 0x7fff; } return o; };
+  return {
+    async feed(ch, from, to, onFrac) {
+      for (let i = from; i < to; i += BLOCK) {
+        const j = Math.min(to, i + BLOCK);
+        const out = chs === 2 ? enc.encodeBuffer(i16(ch[0], i, j), i16(ch[1], i, j)) : enc.encodeBuffer(i16(ch[0], i, j));
+        if (out.length) parts.push(out);
+        if (performance.now() - last > 30) { if (onFrac) onFrac((i - from) / Math.max(1, to - from)); await new Promise((r) => setTimeout(r)); last = performance.now(); }
+      }
+    },
+    finish() { const e = enc.flush(); if (e.length) parts.push(e); return new Blob(parts, { type: 'audio/mpeg' }); },
+  };
+}
+function channelsOf(buf, chs) {
+  const L = buf.getChannelData(0), R = buf.numberOfChannels > 1 ? buf.getChannelData(1) : L;
+  if (chs === 1) { if (R === L) return [L]; const m = new Float32Array(L.length); for (let i = 0; i < m.length; i++) m[i] = (L[i] + R[i]) / 2; return [m]; }
+  return [L, R];
+}
+
+async function mergeAll(items, { kbps, mono, xfSec }, progress) {
+  const sameSrc = items.every((i) => i.src && i.src === items[0].src);
+  if (sameSrc) items = [...items].sort((x, y) => x.offset - y.offset); // original order, whatever order they were added in
+  const chs = mono || items.some((i) => (i.channels || 2) === 1) ? 1 : 2;
+  let sr = 48000; for (const it of items) sr = Math.min(sr, pickRate(it.duration, it.channels || 2, it.rate || 48000));
+  const kb = sr < 32000 ? Math.min(kbps, 160) : kbps;
+  const stream = makeMp3Stream(chs, sr, kb), N = items.length;
+  const xfFor = (a, b) => { const d = pieceLink(a, b); return d !== null && d > -0.05 ? Math.max(0.02, Math.min(0.25, d)) : xfSec; };
+  let tail = null, tailEndAbs = 0, prev = null, total = 0;
+
+  for (let i = 0; i < N; i++) {
+    const it = items[i];
+    stage(`merging piece ${i + 1} of ${N}`);
+    progress((i + 0.05) / N, `Piece ${i + 1} of ${N}: decoding…`);
+    let buf = await decode(it.blob, it, sr, true);
+    const ch = channelsOf(buf, chs), n = ch[0].length; buf = null;
+    const nextXf = i < N - 1 ? Math.round(xfFor(it, items[i + 1]) * sr) : 0;
+    let start = 0;
+    if (i > 0) {
+      const xf = tail[0].length, link = pieceLink(prev, it);
+      // aligned: the new piece's samples for the tail's time span, found from their positions in the original
+      let a = 0, aligned = false;
+      if (link !== null && link > 0.001) {
+        const idx = Math.round((tailEndAbs - xf / sr - it.offset) * sr);
+        if (idx >= 0 && idx + xf <= n) { a = idx; aligned = true; }
+      }
+      if (xf > 0 && a + xf <= n) {
+        const mix = ch.map((c, k) => { const o = new Float32Array(xf), t0 = tail[k];
+          for (let j = 0; j < xf; j++) { const t = j / xf; o[j] = aligned ? t0[j] * (1 - t) + c[a + j] * t
+            : t0[j] * Math.cos(t * Math.PI / 2) + c[a + j] * Math.sin(t * Math.PI / 2); } // equal-power for unrelated audio
+          return o; });
+        await stream.feed(mix, 0, xf); total += xf; start = a + xf;
+      } else start = a;
+    }
+    const end = Math.max(start, n - nextXf);
+    await stream.feed(ch, start, end, (f) => progress((i + 0.1 + 0.9 * f) / N, `Piece ${i + 1} of ${N}: encoding…`));
+    total += end - start;
+    if (i < N - 1) { tail = ch.map((c) => c.slice(end)); tailEndAbs = it.offset + n / sr; }
+    prev = it;
+  }
+  progress(1, 'Finishing…');
+  return { blob: stream.finish(), sr, chs, kb, seconds: total / sr, reordered: sameSrc };
+}
+
+$('merge-go').onclick = async () => {
+  if (mg.items.length < 2) return;
+  const btn = $('merge-go'); btn.disabled = true; $('m-result').hidden = true;
+  busy.show('Merging');
+  try {
+    const r = await mergeAll(mg.items, { kbps: +$('m-bitrate').value, mono: $('m-mono').checked, xfSec: +$('m-xf').value },
+      (f, t) => busy.set(t, f));
+    stage(null);
+    const name = `Merged ${stamp()}`, fname = safeName(name) + '.mp3';
+    mg.out = { file: new File([r.blob], fname, { type: 'audio/mpeg' }), name, seconds: r.seconds, chs: r.chs, sr: r.sr };
+    if (mg.url) URL.revokeObjectURL(mg.url);
+    mg.url = URL.createObjectURL(r.blob);
+    $('m-audio').src = mg.url; $('m-download').href = mg.url; $('m-download').download = fname;
+    $('m-name').textContent = `${fname} · ${(r.blob.size / 1048576).toFixed(1)} MB · ${fmt(r.seconds, 0)} · ${r.chs === 1 ? 'mono' : 'stereo'} · ${r.kb} kbps`;
+    $('m-share').hidden = !(navigator.canShare && navigator.canShare({ files: [mg.out.file] }));
+    $('m-saved').textContent = ''; $('m-save').disabled = false;
+    $('m-result').hidden = false;
+    busy.hide();
+    $('m-result').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  } catch (err) {
+    busy.hide(); stage(null);
+    notify('Merge failed: ' + (err && err.message || 'unknown error'), { error: true });
+  } finally { btn.disabled = mg.items.length < 2; }
+};
+$('m-share').onclick = async () => {
+  try { await navigator.share({ files: [mg.out.file], title: mg.out.file.name }); }
+  catch (e) { if (e.name !== 'AbortError') notify('Sharing failed – use Download instead.', { error: true }); }
+};
+$('m-save').onclick = async () => {
+  const o = mg.out; if (!o) return;
+  const item = { id: Date.now() + '-' + Math.random().toString(36).slice(2, 7), name: o.name, created: Date.now(),
+                 blob: o.file, duration: o.seconds, channels: o.chs, rate: o.sr, src: '', offset: 0 };
+  try { await dbPut(item); $('m-saved').textContent = 'Saved to your library.'; $('m-save').disabled = true; }
+  catch (_) { notify('Couldn’t save to device storage.', { error: true }); }
 };
 
 /* ---------- boot ---------- */

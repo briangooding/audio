@@ -57,9 +57,12 @@
     <section class="card">
       <div class="row-head">
         <h2>Library</h2>
-        <label class="btn small">Import audio
-          <input type="file" id="import" accept="audio/*,video/*" hidden>
-        </label>
+        <span class="btns">
+          <button id="open-merge" class="btn small">Merge pieces</button>
+          <label class="btn small">Import audio
+            <input type="file" id="import" accept="audio/*,video/*" hidden>
+          </label>
+        </span>
       </div>
       <ul id="library" class="library"></ul>
       <p id="library-empty" class="hint">Nothing yet. Your recordings are stored on this device.</p>
@@ -129,6 +132,46 @@
           <button id="share" class="btn primary">Share / Save to Files</button>
           <a id="download" class="btn" download>Download</a>
         </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- ============ MERGE ============ -->
+  <main id="view-merge" hidden>
+    <div class="row-head">
+      <button id="merge-back" class="btn small ghost">‹ Library</button>
+      <h2>Merge pieces</h2>
+    </div>
+    <section class="card">
+      <p class="hint">Add the pieces you want joined. Pieces cut from the same recording are lined up exactly where they overlap, so there’s no gap, repeat or click.</p>
+      <p id="merge-empty" class="hint"><b>Nothing added yet.</b></p>
+      <ol id="merge-list" class="library"></ol>
+      <div id="merge-warn" class="hint merge-warn"></div>
+      <div class="grid">
+        <button id="merge-add-lib" class="btn">Add from library</button>
+        <label class="btn">Import a file<input type="file" id="merge-import" accept="audio/*,video/*" hidden></label>
+      </div>
+      <ul id="merge-picker" class="library" hidden></ul>
+    </section>
+    <section class="card">
+      <h2>Output</h2>
+      <div class="grid">
+        <label>Quality
+          <select id="m-bitrate"><option value="64">64 kbps (voice)</option><option value="96">96 kbps</option><option value="128" selected>128 kbps</option><option value="192">192 kbps</option><option value="256">256 kbps</option><option value="320">320 kbps</option></select></label>
+        <label>Crossfade (unrelated audio)
+          <select id="m-xf"><option value="0">None</option><option value="0.05" selected>50 ms</option><option value="0.25">250 ms</option><option value="1">1 s</option><option value="3">3 s</option></select></label>
+      </div>
+      <label class="row"><input type="checkbox" id="m-mono"><span><b>Mono (half the size)</b><small>Best for voice and meditation.</small></span></label>
+      <button id="merge-go" class="btn primary wide" disabled>Merge into one MP3</button>
+      <div id="m-result" class="result" hidden>
+        <div id="m-name"></div>
+        <audio id="m-audio" controls preload="metadata"></audio>
+        <div class="grid">
+          <button id="m-share" class="btn primary">Share / Save to Files</button>
+          <a id="m-download" class="btn" download>Download</a>
+        </div>
+        <button id="m-save" class="btn wide">Also save to library</button>
+        <div id="m-saved" class="hint"></div>
       </div>
     </section>
   </main>
