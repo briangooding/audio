@@ -1,0 +1,551 @@
+/* Sampler – record, trim, export. No build step, no dependencies besides vendor/lame.min.js. */
+'use strict';
+
+const $ = (id) => document.getElementById(id);
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+
+/* ---------- formatting ---------- */
+function fmt(t, decimals = 2) {
+  t = Math.max(0, t || 0);
+  const m = Math.floor(t / 60);
+  const s = t - m * 60;
+  return `${m}:${s.toFixed(decimals).padStart(decimals ? 3 + decimals : 2, '0')}`;
+}
+function stamp() {
+  const d = new Date(), p = (n) => String(n).padStart(2, '0');
+  return `${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}.${p(d.getMinutes())}`;
+}
+function safeName(n) { return (n || 'sample').replace(/[\\/:*?"<>|]+/g, '-').trim() || 'sample'; }
+
+/* ---------- notices ---------- */
+let noticeTimer;
+function notify(msg, { error = false, sticky = false } = {}) {
+  const el = $('notice');
+  el.textContent = msg;
+  el.className = 'notice' + (error ? ' err' : '');
+  el.hidden = false;
+  clearTimeout(noticeTimer);
+  if (!sticky) noticeTimer = setTimeout(() => (el.hidden = true), 9000);
+}
+function clearNotice() { $('notice').hidden = true; }
+
+/* ---------- audio context & session ---------- */
+let ctx;
+function getCtx() {
+  if (!ctx) ctx = new (window.AudioContext || window.webkitAudioContext)();
+  if (ctx.state === 'suspended') ctx.resume().catch(() => {});
+  return ctx;
+}
+/* iOS 16.4+: 'play-and-record' keeps the mic usable alongside other audio;
+   'playback' routes to the loud speaker (play-and-record defaults to the earpiece). */
+function setAudioSession(type) {
+  try { if (navigator.audioSession) navigator.audioSession.type = type; } catch (_) {}
+}
+
+/* ---------- IndexedDB library ---------- */
+const DB = 'sampler', STORE = 'recordings';
+function db() {
+  return new Promise((res, rej) => {
+    const r = indexedDB.open(DB, 1);
+    r.onupgradeneeded = () => r.result.createObjectStore(STORE, { keyPath: 'id' });
+    r.onsuccess = () => res(r.result);
+    r.onerror = () => rej(r.error);
+  });
+}
+async function tx(mode, fn) {
+  const d = await db();
+  return new Promise((res, rej) => {
+    const t = d.transaction(STORE, mode);
+    const out = fn(t.objectStore(STORE));
+    t.oncomplete = () => res(out && out.result !== undefined ? out.result : undefined);
+    t.onerror = () => rej(t.error);
+  });
+}
+const dbAll = () => tx('readonly', (s) => s.getAll());
+const dbPut = (rec) => tx('readwrite', (s) => s.put(rec));
+const dbDel = (id) => tx('readwrite', (s) => s.delete(id));
+
+/* ---------- library UI ---------- */
+async function renderLibrary() {
+  let items = [];
+  try { items = await dbAll(); } catch (_) { notify('Storage is unavailable (private browsing?). Recordings will not be saved.', { error: true }); }
+  items.sort((a, b) => b.created - a.created);
+  const ul = $('library');
+  ul.innerHTML = '';
+  $('library-empty').hidden = items.length > 0;
+  for (const it of items) {
+    const li = document.createElement('li');
+    const meta = document.createElement('div');
+    meta.className = 'meta';
+    const nm = document.createElement('div'); nm.className = 'nm'; nm.textContent = it.name;
+    const sub = document.createElement('div'); sub.className = 'hint';
+    sub.textContent = `${fmt(it.duration, 1)} · ${new Date(it.created).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}`;
+    meta.append(nm, sub);
+    meta.onclick = () => openEditor(it);
+    const del = document.createElement('button');
+    del.className = 'del'; del.textContent = '🗑'; del.setAttribute('aria-label', 'Delete ' + it.name);
+    del.onclick = async () => {
+      if (!confirm(`Delete "${it.name}"?`)) return;
+      await dbDel(it.id); renderLibrary();
+    };
+    li.append(meta, del);
+    ul.append(li);
+  }
+}
+
+/* =====================================================================
+   RECORDING
+   ===================================================================== */
+const rec = { stream: null, mr: null, chunks: [], t0: 0, raf: 0, analyser: null, src: null,
+              wake: null, keep: null, mutedAt: 0, mutedTotal: 0, on: false, mime: '' };
+
+function pickMime() {
+  const c = ['audio/mp4', 'audio/webm;codecs=opus', 'audio/webm', 'audio/ogg;codecs=opus'];
+  return c.find((m) => window.MediaRecorder && MediaRecorder.isTypeSupported(m)) || '';
+}
+
+/* A 1-second silent WAV, looped, keeps iOS treating the page as "playing audio". */
+function silentWavUrl() {
+  const sr = 8000, n = sr, buf = new ArrayBuffer(44 + n * 2), v = new DataView(buf);
+  const w = (o, s) => [...s].forEach((c, i) => v.setUint8(o + i, c.charCodeAt(0)));
+  w(0, 'RIFF'); v.setUint32(4, 36 + n * 2, true); w(8, 'WAVEfmt '); v.setUint32(16, 16, true);
+  v.setUint16(20, 1, true); v.setUint16(22, 1, true); v.setUint32(24, sr, true); v.setUint32(28, sr * 2, true);
+  v.setUint16(32, 2, true); v.setUint16(34, 16, true); w(36, 'data'); v.setUint32(40, n * 2, true);
+  return URL.createObjectURL(new Blob([buf], { type: 'audio/wav' }));
+}
+
+async function startRecording() {
+  clearNotice();
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || !window.MediaRecorder) {
+    return notify('This browser can’t record audio. On iPhone use Safari on iOS 14.3 or later.', { error: true });
+  }
+  if (!window.isSecureContext) {
+    return notify('Recording needs HTTPS. Open the hosted (https://) version of this app.', { error: true });
+  }
+  const raw = $('opt-raw').checked, alive = $('opt-alive').checked;
+  getCtx(); // create inside the tap so iOS allows audio
+  setAudioSession('play-and-record');
+
+  // Start the keep-alive element synchronously inside the tap gesture.
+  if (alive) {
+    rec.keep = new Audio(silentWavUrl());
+    rec.keep.loop = true; rec.keep.volume = 0.01; rec.keep.setAttribute('playsinline', '');
+    rec.keep.play().catch(() => {});
+  }
+
+  try {
+    rec.stream = await navigator.mediaDevices.getUserMedia({
+      audio: raw
+        ? { echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: { ideal: 2 } }
+        : true,
+    });
+  } catch (e) {
+    stopKeepAlive();
+    const denied = e && (e.name === 'NotAllowedError' || e.name === 'SecurityError');
+    return notify(denied
+      ? 'Microphone permission was denied. Allow it in Settings › Safari › Microphone (or the site prompt) and try again.'
+      : 'Couldn’t open the microphone: ' + (e && e.message), { error: true });
+  }
+
+  rec.mime = pickMime();
+  rec.chunks = [];
+  rec.mutedTotal = 0; rec.mutedAt = 0;
+  rec.mr = new MediaRecorder(rec.stream, rec.mime ? { mimeType: rec.mime } : undefined);
+  rec.mr.ondataavailable = (e) => { if (e.data && e.data.size) rec.chunks.push(e.data); };
+  rec.mr.onstop = finishRecording;
+  rec.mr.onerror = (e) => notify('Recording error: ' + (e.error && e.error.message), { error: true });
+
+  const track = rec.stream.getAudioTracks()[0];
+  track.onmute = () => { rec.mutedAt = performance.now(); notify('iOS paused the microphone (app in background or interrupted). Recording resumes when it comes back.', { sticky: true }); };
+  track.onunmute = () => {
+    if (rec.mutedAt) {
+      const s = (performance.now() - rec.mutedAt) / 1000; rec.mutedTotal += s; rec.mutedAt = 0;
+      notify(`Mic was interrupted for ${s.toFixed(1)} s. That part may be silent.`);
+    }
+  };
+  track.onended = () => { if (rec.on) { notify('The microphone was stopped by the system. Saved what was captured.', { error: true }); stopRecording(); } };
+
+  // level meter
+  const c = getCtx();
+  rec.src = c.createMediaStreamSource(rec.stream);
+  rec.analyser = c.createAnalyser(); rec.analyser.fftSize = 1024;
+  rec.src.connect(rec.analyser);
+
+  rec.mr.start(1000);
+  rec.t0 = performance.now(); rec.on = true;
+  $('rec-btn').classList.add('on'); $('rec-btn').setAttribute('aria-label', 'Stop recording');
+  $('rec-status').textContent = 'Recording… switch to your music app now';
+  requestWake();
+  setMediaSession(true);
+  tickRecording();
+}
+
+let peakHold = 0;
+function tickRecording() {
+  if (!rec.on) return;
+  const el = (performance.now() - rec.t0) / 1000;
+  $('timer').textContent = fmt(el, 1);
+  const a = rec.analyser, data = new Float32Array(a.fftSize);
+  a.getFloatTimeDomainData(data);
+  let pk = 0; for (let i = 0; i < data.length; i++) pk = Math.max(pk, Math.abs(data[i]));
+  const lvl = clamp(Math.pow(pk, 0.5), 0, 1);
+  peakHold = Math.max(lvl, peakHold - 0.01);
+  $('meter-fill').style.width = lvl * 100 + '%';
+  $('meter-peak').style.left = `calc(${peakHold * 100}% - 2px)`;
+  rec.raf = requestAnimationFrame(tickRecording);
+}
+
+function stopRecording() {
+  if (!rec.on) return;
+  rec.on = false;
+  cancelAnimationFrame(rec.raf);
+  try { rec.mr.stop(); } catch (_) {}
+  rec.stream.getTracks().forEach((t) => t.stop());
+  try { rec.src.disconnect(); } catch (_) {}
+  stopKeepAlive(); releaseWake(); setMediaSession(false);
+  $('rec-btn').classList.remove('on'); $('rec-btn').setAttribute('aria-label', 'Start recording');
+  $('rec-btn').disabled = true;
+  $('rec-status').textContent = 'Processing…';
+  $('meter-fill').style.width = '0%';
+}
+
+async function finishRecording() {
+  try {
+    const type = rec.mr.mimeType || rec.mime || 'audio/mp4';
+    const blob = new Blob(rec.chunks, { type });
+    if (!blob.size) throw new Error('No audio was captured.');
+    const item = await saveBlob(blob, `Recording ${stamp()}`);
+    $('timer').textContent = '0:00.0';
+    $('rec-status').textContent = 'Tap to record';
+    $('rec-btn').disabled = false;
+    await renderLibrary();
+    openEditor(item);
+  } catch (e) {
+    $('rec-btn').disabled = false; $('rec-status').textContent = 'Tap to record';
+    notify('Couldn’t process the recording: ' + e.message, { error: true });
+  }
+}
+
+async function saveBlob(blob, name) {
+  const buf = await decode(blob);
+  const item = { id: Date.now() + '-' + Math.random().toString(36).slice(2, 7), name, created: Date.now(),
+                 blob, duration: buf.duration };
+  try { await dbPut(item); } catch (_) { notify('Couldn’t save to device storage; editing this session only.', { error: true }); }
+  item._buf = buf;
+  return item;
+}
+
+async function decode(blob) {
+  const ab = await blob.arrayBuffer();
+  const c = getCtx();
+  return await new Promise((res, rej) => {
+    const p = c.decodeAudioData(ab, res, rej); // callback form works on every Safari
+    if (p && p.catch) p.catch(rej);
+  });
+}
+
+function stopKeepAlive() {
+  if (rec.keep) { rec.keep.pause(); URL.revokeObjectURL(rec.keep.src); rec.keep = null; }
+}
+async function requestWake() {
+  try { if ('wakeLock' in navigator && $('opt-alive').checked) rec.wake = await navigator.wakeLock.request('screen'); } catch (_) {}
+}
+function releaseWake() { try { rec.wake && rec.wake.release(); } catch (_) {} rec.wake = null; }
+function setMediaSession(on) {
+  if (!('mediaSession' in navigator)) return;
+  try {
+    if (on) {
+      navigator.mediaSession.metadata = new MediaMetadata({ title: 'Recording…', artist: 'Sampler' });
+      navigator.mediaSession.playbackState = 'playing';
+      navigator.mediaSession.setActionHandler('pause', stopRecording);
+      navigator.mediaSession.setActionHandler('stop', stopRecording);
+    } else {
+      navigator.mediaSession.playbackState = 'none';
+      navigator.mediaSession.setActionHandler('pause', null);
+      navigator.mediaSession.setActionHandler('stop', null);
+    }
+  } catch (_) {}
+}
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && rec.on) { requestWake(); if (rec.keep) rec.keep.play().catch(() => {}); }
+});
+
+$('rec-btn').addEventListener('click', () => (rec.on ? stopRecording() : startRecording()));
+
+/* persist option toggles */
+for (const id of ['opt-raw', 'opt-alive']) {
+  const el = $(id), v = localStorage.getItem(id);
+  if (v !== null) el.checked = v === '1';
+  el.addEventListener('change', () => localStorage.setItem(id, el.checked ? '1' : '0'));
+}
+
+/* import any audio (or video's audio track) */
+$('import').addEventListener('change', async (e) => {
+  const f = e.target.files[0]; e.target.value = '';
+  if (!f) return;
+  try {
+    notify('Importing…', { sticky: true });
+    const item = await saveBlob(f, f.name.replace(/\.[^.]+$/, ''));
+    clearNotice(); await renderLibrary(); openEditor(item);
+  } catch (err) {
+    notify('Couldn’t read that file as audio. Try an m4a, mp3, wav or mp4.', { error: true });
+  }
+});
+
+/* =====================================================================
+   EDITOR
+   ===================================================================== */
+const ed = { item: null, buf: null, start: 0, end: 0, cursor: 0, zoom: 1, loop: false,
+             src: null, playing: false, playT0: 0, playFrom: 0, raf: 0, token: 0, url: null };
+
+async function openEditor(item) {
+  stopPlayback();
+  try {
+    ed.buf = item._buf || (await decode(item.blob));
+  } catch (_) { return notify('Couldn’t decode that recording.', { error: true }); }
+  ed.item = item;
+  ed.start = 0; ed.end = ed.buf.duration; ed.cursor = 0; ed.zoom = 1;
+  $('name').value = item.name;
+  $('total').textContent = 'Total ' + fmt(ed.buf.duration, 1);
+  $('result').hidden = true; $('progress').hidden = true;
+  $('view-home').hidden = true; $('view-edit').hidden = false;
+  window.scrollTo(0, 0);
+  setAudioSession('playback');
+  layoutWave();
+}
+function closeEditor() {
+  stopPlayback();
+  $('view-edit').hidden = true; $('view-home').hidden = false;
+  setAudioSession('auto');
+  renderLibrary();
+}
+$('back').onclick = closeEditor;
+$('name').addEventListener('change', async () => {
+  if (!ed.item) return;
+  ed.item.name = $('name').value.trim() || ed.item.name;
+  const { _buf, ...rest } = ed.item;
+  try { await dbPut(rest); } catch (_) {}
+});
+
+/* ---- waveform drawing ---- */
+function layoutWave() {
+  const scroll = $('wave-scroll');
+  const w = Math.round((scroll.clientWidth - 56) * ed.zoom); // 56 = gutters that keep edge handles grabbable
+  $('wave-inner').style.width = w + 'px';
+  $('zoom-label').textContent = ed.zoom + '×';
+  drawWave(w);
+  updateSelection();
+}
+function drawWave(cssW) {
+  const dpr = Math.min(window.devicePixelRatio || 1, 3);
+  const cv = $('wave'), H = 150;
+  const pxW = Math.min(Math.round(cssW * dpr), 8192);
+  cv.width = pxW; cv.height = Math.round(H * dpr);
+  const g = cv.getContext('2d');
+  g.clearRect(0, 0, cv.width, cv.height);
+  const ch = ed.buf.numberOfChannels, len = ed.buf.length;
+  const data = []; for (let c = 0; c < ch; c++) data.push(ed.buf.getChannelData(c));
+  const mid = cv.height / 2, per = len / pxW;
+  g.fillStyle = '#78aaff';
+  for (let x = 0; x < pxW; x++) {
+    const a = Math.floor(x * per), b = Math.min(len, Math.max(a + 1, Math.floor((x + 1) * per)));
+    const step = Math.max(1, Math.floor((b - a) / 64)); // subsample long spans for speed
+    let mx = 0;
+    for (let c = 0; c < ch; c++) for (let i = a; i < b; i += step) { const v = Math.abs(data[c][i]); if (v > mx) mx = v; }
+    const h = Math.max(1, mx * mid * 0.95);
+    g.fillRect(x, mid - h, 1, h * 2);
+  }
+  g.fillStyle = 'rgba(255,255,255,.12)'; g.fillRect(0, mid, pxW, 1);
+}
+
+const pct = (t) => (t / ed.buf.duration) * 100;
+function updateSelection() {
+  const d = ed.buf.duration;
+  $('h-start').style.left = pct(ed.start) + '%';
+  $('h-end').style.left = pct(ed.end) + '%';
+  $('shade-l').style.width = pct(ed.start) + '%';
+  $('shade-r').style.width = 100 - pct(ed.end) + '%';
+  $('playhead').style.left = pct(clamp(ed.cursor, 0, d)) + '%';
+  $('t-start').textContent = fmt(ed.start);
+  $('t-end').textContent = fmt(ed.end);
+  $('t-len').textContent = fmt(ed.end - ed.start);
+}
+
+/* ---- handle dragging (pointer events work for touch + mouse) ---- */
+const MIN_SEL = 0.05;
+function timeFromEvent(e) {
+  const r = $('wave-inner').getBoundingClientRect();
+  return clamp((e.clientX - r.left) / r.width, 0, 1) * ed.buf.duration;
+}
+function bindHandle(id, which) {
+  const el = $(id);
+  el.addEventListener('pointerdown', (e) => { el.setPointerCapture(e.pointerId); el.dataset.drag = '1'; e.preventDefault(); });
+  el.addEventListener('pointermove', (e) => {
+    if (!el.dataset.drag) return;
+    const t = timeFromEvent(e);
+    if (which === 'start') ed.start = clamp(t, 0, ed.end - MIN_SEL);
+    else ed.end = clamp(t, ed.start + MIN_SEL, ed.buf.duration);
+    ed.cursor = which === 'start' ? ed.start : ed.end;
+    updateSelection();
+  });
+  const up = () => { delete el.dataset.drag; if (ed.playing) play(); };
+  el.addEventListener('pointerup', up); el.addEventListener('pointercancel', up);
+}
+bindHandle('h-start', 'start'); bindHandle('h-end', 'end');
+
+/* tap waveform to place playhead */
+$('wave').addEventListener('click', (e) => {
+  ed.cursor = timeFromEvent(e); updateSelection();
+  if (ed.playing) play();
+});
+
+for (const b of document.querySelectorAll('.nudge button')) {
+  b.addEventListener('click', () => {
+    const d = parseFloat(b.dataset.d);
+    if (b.dataset.n === 'start') ed.start = clamp(ed.start + d, 0, ed.end - MIN_SEL);
+    else ed.end = clamp(ed.end + d, ed.start + MIN_SEL, ed.buf.duration);
+    updateSelection();
+  });
+}
+$('set-start').onclick = () => { ed.start = clamp(ed.cursor, 0, ed.end - MIN_SEL); updateSelection(); };
+$('set-end').onclick = () => { ed.end = clamp(ed.cursor, ed.start + MIN_SEL, ed.buf.duration); updateSelection(); };
+
+const ZOOMS = [1, 2, 4, 8, 16];
+function zoomBy(dir) {
+  const i = clamp(ZOOMS.indexOf(ed.zoom) + dir, 0, ZOOMS.length - 1);
+  const sc = $('wave-scroll'), center = (sc.scrollLeft + sc.clientWidth / 2) / sc.scrollWidth;
+  ed.zoom = ZOOMS[i]; layoutWave();
+  sc.scrollLeft = center * sc.scrollWidth - sc.clientWidth / 2;
+}
+$('zoom-in').onclick = () => zoomBy(1);
+$('zoom-out').onclick = () => zoomBy(-1);
+window.addEventListener('resize', () => { if (!$('view-edit').hidden) layoutWave(); });
+
+/* ---- playback of the selection ---- */
+function play() {
+  stopPlayback(true);
+  const c = getCtx(), token = ++ed.token;
+  const src = c.createBufferSource(); src.buffer = ed.buf; src.connect(c.destination);
+  const from = ed.cursor >= ed.start && ed.cursor < ed.end - 0.02 ? ed.cursor : ed.start;
+  if (ed.loop) { src.loop = true; src.loopStart = ed.start; src.loopEnd = ed.end; src.start(0, from); }
+  else src.start(0, from, ed.end - from);
+  src.onended = () => { if (token === ed.token && !ed.loop) { stopPlayback(); ed.cursor = ed.start; updateSelection(); } };
+  ed.src = src; ed.playing = true; ed.playT0 = c.currentTime; ed.playFrom = from;
+  $('play').textContent = '■ Stop';
+  const tick = () => {
+    if (token !== ed.token) return;
+    let t = ed.playFrom + (c.currentTime - ed.playT0);
+    if (ed.loop && t > ed.end) t = ed.start + ((t - ed.start) % (ed.end - ed.start));
+    ed.cursor = t; $('playhead').style.left = pct(t) + '%';
+    const sc = $('wave-scroll'), x = 28 + (t / ed.buf.duration) * $('wave-inner').offsetWidth;
+    if (x < sc.scrollLeft || x > sc.scrollLeft + sc.clientWidth - 20) sc.scrollLeft = x - 40;
+    ed.raf = requestAnimationFrame(tick);
+  };
+  tick();
+}
+function stopPlayback(keepToken) {
+  if (!keepToken) ed.token++;
+  cancelAnimationFrame(ed.raf);
+  if (ed.src) { try { ed.src.onended = null; ed.src.stop(); } catch (_) {} ed.src = null; }
+  ed.playing = false; $('play').textContent = '▶ Play selection';
+}
+$('play').onclick = () => (ed.playing ? stopPlayback() : play());
+$('loop').onclick = () => {
+  ed.loop = !ed.loop; $('loop').setAttribute('aria-pressed', ed.loop);
+  if (ed.playing) play();
+};
+
+/* =====================================================================
+   EXPORT
+   ===================================================================== */
+$('fmt').addEventListener('change', () => { $('br-wrap').hidden = $('fmt').value !== 'mp3'; });
+
+/* Slice the selection into Int16 channel arrays (max 2 channels). */
+function renderSelection() {
+  const sr = ed.buf.sampleRate;
+  const a = Math.floor(ed.start * sr), b = Math.min(ed.buf.length, Math.ceil(ed.end * sr));
+  const n = b - a, chs = Math.min(2, ed.buf.numberOfChannels);
+  const f = []; for (let c = 0; c < chs; c++) f.push(ed.buf.getChannelData(c).slice(a, b));
+  if ($('opt-norm').checked) {
+    let pk = 0; for (const ch of f) for (let i = 0; i < n; i++) { const v = Math.abs(ch[i]); if (v > pk) pk = v; }
+    if (pk > 0.0001) { const g = 0.97 / pk; for (const ch of f) for (let i = 0; i < n; i++) ch[i] *= g; }
+  }
+  if ($('opt-fade').checked) {
+    const fl = Math.min(Math.floor(sr * 0.005), Math.floor(n / 2));
+    for (const ch of f) for (let i = 0; i < fl; i++) { const g = i / fl; ch[i] *= g; ch[n - 1 - i] *= g; }
+  }
+  const out = f.map((ch) => {
+    const o = new Int16Array(n);
+    for (let i = 0; i < n; i++) { const s = clamp(ch[i], -1, 1); o[i] = s < 0 ? s * 0x8000 : s * 0x7fff; }
+    return o;
+  });
+  return { pcm: out, sr, n, chs };
+}
+
+function encodeWav({ pcm, sr, n, chs }) {
+  const bytes = n * chs * 2, buf = new ArrayBuffer(44 + bytes), v = new DataView(buf);
+  const w = (o, s) => [...s].forEach((c, i) => v.setUint8(o + i, c.charCodeAt(0)));
+  w(0, 'RIFF'); v.setUint32(4, 36 + bytes, true); w(8, 'WAVEfmt '); v.setUint32(16, 16, true);
+  v.setUint16(20, 1, true); v.setUint16(22, chs, true); v.setUint32(24, sr, true);
+  v.setUint32(28, sr * chs * 2, true); v.setUint16(32, chs * 2, true); v.setUint16(34, 16, true);
+  w(36, 'data'); v.setUint32(40, bytes, true);
+  let o = 44;
+  for (let i = 0; i < n; i++) for (let c = 0; c < chs; c++) { v.setInt16(o, pcm[c][i], true); o += 2; }
+  return new Blob([buf], { type: 'audio/wav' });
+}
+
+async function encodeMp3({ pcm, sr, n, chs }, kbps, onProgress) {
+  if (!window.lamejs) throw new Error('MP3 encoder failed to load.');
+  const enc = new lamejs.Mp3Encoder(chs, sr, kbps), parts = [], BLOCK = 1152 * 8;
+  let lastYield = performance.now();
+  for (let i = 0; i < n; i += BLOCK) {
+    const l = pcm[0].subarray(i, i + BLOCK);
+    const out = chs === 2 ? enc.encodeBuffer(l, pcm[1].subarray(i, i + BLOCK)) : enc.encodeBuffer(l);
+    if (out.length) parts.push(out);
+    if (performance.now() - lastYield > 30) { // keep the UI responsive
+      onProgress(i / n); await new Promise((r) => setTimeout(r)); lastYield = performance.now();
+    }
+  }
+  const end = enc.flush(); if (end.length) parts.push(end);
+  return new Blob(parts, { type: 'audio/mpeg' });
+}
+
+let outFile = null;
+$('export').onclick = async () => {
+  const btn = $('export'), prog = $('progress'), bar = prog.firstElementChild;
+  stopPlayback();
+  btn.disabled = true; prog.hidden = false; bar.style.width = '0%'; $('result').hidden = true;
+  try {
+    const mp3 = $('fmt').value === 'mp3';
+    await new Promise((r) => setTimeout(r)); // let the UI paint
+    const sel = renderSelection();
+    const blob = mp3 ? await encodeMp3(sel, +$('bitrate').value, (p) => (bar.style.width = p * 100 + '%')) : encodeWav(sel);
+    bar.style.width = '100%';
+    const fname = safeName($('name').value) + (mp3 ? '.mp3' : '.wav');
+    outFile = new File([blob], fname, { type: blob.type });
+    if (ed.url) URL.revokeObjectURL(ed.url);
+    ed.url = URL.createObjectURL(blob);
+    $('result-audio').src = ed.url;
+    $('download').href = ed.url; $('download').download = fname;
+    $('result-name').textContent = `${fname} · ${(blob.size / 1048576).toFixed(2)} MB · ${fmt(sel.n / sel.sr)}`;
+    $('share').hidden = !(navigator.canShare && navigator.canShare({ files: [outFile] }));
+    $('result').hidden = false;
+    $('result').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  } catch (e) {
+    notify('Export failed: ' + e.message, { error: true });
+  } finally {
+    btn.disabled = false; setTimeout(() => (prog.hidden = true), 400);
+  }
+};
+/* Share is a separate tap because iOS only allows the share sheet right after a user gesture,
+   and encoding can take longer than that gesture stays valid. */
+$('share').onclick = async () => {
+  try { await navigator.share({ files: [outFile], title: outFile.name }); }
+  catch (e) { if (e.name !== 'AbortError') notify('Sharing failed – use Download instead.', { error: true }); }
+};
+
+/* ---------- boot ---------- */
+renderLibrary();
+if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
+  navigator.serviceWorker.register('sw.js').catch(() => {});
+}
