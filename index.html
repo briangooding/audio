@@ -115,8 +115,9 @@
         <label>Format
           <select id="fmt"><option value="mp3">MP3</option><option value="wav">WAV (lossless)</option></select></label>
         <label id="br-wrap">Quality
-          <select id="bitrate"><option value="128">128 kbps</option><option value="192" selected>192 kbps</option><option value="256">256 kbps</option><option value="320">320 kbps</option></select></label>
+          <select id="bitrate"><option value="64">64 kbps (small, voice)</option><option value="96">96 kbps</option><option value="128">128 kbps</option><option value="192" selected>192 kbps</option><option value="256">256 kbps</option><option value="320">320 kbps</option></select></label>
       </div>
+      <label class="row"><input type="checkbox" id="opt-mono"><span><b>Mono (half the size)</b><small>Mixes left and right together. Ideal for voice and meditation.</small></span></label>
       <label class="row"><input type="checkbox" id="opt-norm"><span><b>Normalize volume</b><small>Boost the selection so its loudest peak is near full scale.</small></span></label>
       <label class="row"><input type="checkbox" id="opt-fade" checked><span><b>Tiny fade at edges</b><small>5 ms fade prevents a click where the cut begins and ends.</small></span></label>
       <button id="export" class="btn primary wide">Export</button>

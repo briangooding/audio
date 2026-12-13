@@ -199,6 +199,7 @@ function stopRecording() {
   if (!rec.on) return;
   rec.on = false;
   cancelAnimationFrame(rec.raf);
+  rec.elapsed = (performance.now() - rec.t0) / 1000;
   try { rec.mr.stop(); } catch (_) {}
   rec.stream.getTracks().forEach((t) => t.stop());
   try { rec.src.disconnect(); } catch (_) {}
@@ -214,7 +215,7 @@ async function finishRecording() {
     const type = rec.mr.mimeType || rec.mime || 'audio/mp4';
     const blob = new Blob(rec.chunks, { type });
     if (!blob.size) throw new Error('No audio was captured.');
-    const item = await saveBlob(blob, `Recording ${stamp()}`);
+    const item = await saveBlob(blob, `Recording ${stamp()}`, { duration: rec.elapsed });
     $('timer').textContent = '0:00.0';
     $('rec-status').textContent = 'Tap to record';
     $('rec-btn').disabled = false;
@@ -226,22 +227,146 @@ async function finishRecording() {
   }
 }
 
-async function saveBlob(blob, name) {
-  const buf = await decode(blob);
+async function saveBlob(blob, name, hint = {}) {
+  const buf = await decode(blob, hint);
   const item = { id: Date.now() + '-' + Math.random().toString(36).slice(2, 7), name, created: Date.now(),
-                 blob, duration: buf.duration };
+                 blob, duration: buf.duration, channels: hint.channels || buf.numberOfChannels, rate: hint.rate || 0 };
   try { await dbPut(item); } catch (_) { notify('Couldn’t save to device storage; editing this session only.', { error: true }); }
   item._buf = buf;
   return item;
 }
 
-async function decode(blob) {
+/* ---------- memory-safe decoding ----------
+   Decoded audio is Float32 PCM: 44.1 kHz stereo is ~21 MB per minute. iOS kills a tab that
+   uses too much memory, so we cap decoded size by picking a lower sample rate for long clips. */
+const PCM_BUDGET = 200e6; // bytes
+function pickRate(seconds, channels, nativeRate) {
+  for (const r of [48000, 44100, 32000, 22050, 16000, 11025]) {
+    if (r <= nativeRate && seconds * r * channels * 4 <= PCM_BUDGET) return r;
+  }
+  return 11025;
+}
+function probeDuration(blob) {
+  return new Promise((resolve) => {
+    const a = new Audio(), u = URL.createObjectURL(blob);
+    const done = (d) => { URL.revokeObjectURL(u); a.removeAttribute('src'); resolve(d); };
+    a.preload = 'metadata';
+    a.onloadedmetadata = () => done(isFinite(a.duration) ? a.duration : 0);
+    a.onerror = () => done(0);
+    setTimeout(() => done(0), 4000);
+    a.src = u;
+  });
+}
+async function decode(blob, hint = {}) {
+  let secs = hint.duration || (await probeDuration(blob)) || (blob.size * 8) / 128000; // last resort: assume 128 kbps
+  const ch = hint.channels || 2, rate = pickRate(secs, ch, hint.rate || 48000);
+  if (secs * rate * ch * 4 > PCM_BUDGET * 1.5) { // even at the lowest rate it won't fit in memory
+    const max = Math.floor((PCM_BUDGET * 1.5) / (rate * ch * 4) / 60);
+    throw new Error(`this audio is ${Math.round(secs / 60)} min long; the editor can handle about ${max} min at once`);
+  }
+  if (blob.size > 250e6) throw new Error('That file is too large to process on this device.');
   const ab = await blob.arrayBuffer();
-  const c = getCtx();
+  const OAC = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+  const oc = new OAC(2, 1, rate); // decodeAudioData resamples to this context's rate
   return await new Promise((res, rej) => {
-    const p = c.decodeAudioData(ab, res, rej); // callback form works on every Safari
+    const p = oc.decodeAudioData(ab, res, rej); // callback form works on every Safari
     if (p && p.catch) p.catch(rej);
   });
+}
+
+/* ---------- pull the AAC track out of an MP4/MOV without loading the video ----------
+   Reads only the file's index (moov) and the audio sample bytes using Blob.slice, then wraps each
+   AAC frame in a 7-byte ADTS header. Result is a tiny audio-only blob (~1 MB per minute). */
+const str4 = (dv, o) => String.fromCharCode(dv.getUint8(o), dv.getUint8(o + 1), dv.getUint8(o + 2), dv.getUint8(o + 3));
+const u64 = (dv, o) => dv.getUint32(o) * 4294967296 + dv.getUint32(o + 4);
+function* boxes(dv, start, end) {
+  let p = start;
+  while (p + 8 <= end) {
+    let size = dv.getUint32(p), hdr = 8;
+    const type = str4(dv, p + 4);
+    if (size === 1) { size = u64(dv, p + 8); hdr = 16; } else if (size === 0) size = end - p;
+    if (size < hdr || p + size > end) break;
+    yield { type, s: p + hdr, e: p + size, start: p };
+    p += size;
+  }
+}
+const child = (dv, box, type) => { if (!box) return null; for (const b of boxes(dv, box.s, box.e)) if (b.type === type) return b; return null; };
+function findDeep(dv, box, type) {
+  for (const b of boxes(dv, box.s, box.e)) { if (b.type === type) return b; if (b.type === 'wave') { const r = findDeep(dv, b, type); if (r) return r; } }
+  return null;
+}
+async function topBox(file, want) {
+  let off = 0;
+  while (off + 8 <= file.size) {
+    const dv = new DataView(await file.slice(off, off + 16).arrayBuffer());
+    let size = dv.getUint32(0), hdr = 8;
+    const type = str4(dv, 4);
+    if (size === 1) { size = u64(dv, 8); hdr = 16; } else if (size === 0) size = file.size - off;
+    if (type === want) return { off: off + hdr, size: size - hdr };
+    if (size < 8) return null;
+    off += size;
+  }
+  return null;
+}
+const AAC_RATES = [96000, 88200, 64000, 48000, 44100, 32000, 24000, 22050, 16000, 12000, 11025, 8000, 7350];
+
+async function extractAac(file) {
+  const m = await topBox(file, 'moov');
+  if (!m || m.size > 96e6) return null;
+  const dv = new DataView(await file.slice(m.off, m.off + m.size).arrayBuffer());
+  for (const trak of boxes(dv, 0, dv.byteLength)) {
+    if (trak.type !== 'trak') continue;
+    const mdia = child(dv, trak, 'mdia'), hdlr = child(dv, mdia, 'hdlr');
+    if (!hdlr || str4(dv, hdlr.s + 8) !== 'soun') continue;
+    const stbl = child(dv, child(dv, mdia, 'minf'), 'stbl'), stsd = child(dv, stbl, 'stsd');
+    if (!stsd) return null;
+    const e0 = stsd.s + 8; // first sample entry
+    if (str4(dv, e0 + 4) !== 'mp4a') return null; // not AAC (e.g. ALAC/PCM): caller falls back
+    const ver = dv.getUint16(e0 + 16), entry = { s: e0 + 8 + 28 + (ver === 1 ? 16 : 0), e: e0 + dv.getUint32(e0) };
+    if (ver > 1) return null;
+    const esds = findDeep(dv, entry, 'esds'); if (!esds) return null;
+    // esds -> ES_Descr(3) -> DecoderConfig(4) -> DecSpecificInfo(5) = AudioSpecificConfig
+    let p = esds.s + 4;
+    const len = () => { let n = 0, b; do { b = dv.getUint8(p++); n = (n << 7) | (b & 0x7f); } while (b & 0x80); return n; };
+    if (dv.getUint8(p++) !== 3) return null; len(); p += 2; const fl = dv.getUint8(p++);
+    if (fl & 0x80) p += 2; if (fl & 0x40) p += 1 + dv.getUint8(p); if (fl & 0x20) p += 2;
+    if (dv.getUint8(p++) !== 4) return null; len(); p += 13;
+    if (dv.getUint8(p++) !== 5) return null; len();
+    const b0 = dv.getUint8(p), b1 = dv.getUint8(p + 1);
+    const objType = b0 >> 3, fIdx = ((b0 & 7) << 1) | (b1 >> 7), chan = (b1 >> 3) & 15;
+    if (objType < 1 || objType > 4 || fIdx > 12 || chan < 1 || chan > 6) return null; // AAC LC/Main/SSR/LTP only
+    const rate = AAC_RATES[fIdx];
+
+    const stsz = child(dv, stbl, 'stsz'), stsc = child(dv, stbl, 'stsc');
+    const stco = child(dv, stbl, 'stco'), co64 = child(dv, stbl, 'co64');
+    if (!stsz || !stsc || !(stco || co64)) return null;
+    const fixed = dv.getUint32(stsz.s + 4), count = dv.getUint32(stsz.s + 8);
+    const sizeOf = (i) => (fixed ? fixed : dv.getUint32(stsz.s + 12 + i * 4));
+    const runs = []; const nr = dv.getUint32(stsc.s + 4);
+    for (let i = 0; i < nr; i++) runs.push({ first: dv.getUint32(stsc.s + 8 + i * 12), per: dv.getUint32(stsc.s + 12 + i * 12) });
+    const cbox = stco || co64, nChunks = dv.getUint32(cbox.s + 4);
+    const chunkOff = (i) => (stco ? dv.getUint32(cbox.s + 8 + i * 4) : u64(dv, cbox.s + 8 + i * 8));
+
+    const parts = []; let sample = 0, run = 0;
+    for (let c = 0; c < nChunks && sample < count; c++) {
+      while (run + 1 < runs.length && runs[run + 1].first <= c + 1) run++;
+      const per = Math.min(runs[run].per, count - sample);
+      let total = 0; for (let i = 0; i < per; i++) total += sizeOf(sample + i);
+      const bytes = new Uint8Array(await file.slice(chunkOff(c), chunkOff(c) + total).arrayBuffer());
+      if (bytes.length < total) return null;
+      let o = 0;
+      for (let i = 0; i < per; i++) {
+        const sz = sizeOf(sample + i), fl7 = sz + 7, h = new Uint8Array(7);
+        h[0] = 0xff; h[1] = 0xf1; h[2] = ((objType - 1) << 6) | (fIdx << 2) | (chan >> 2);
+        h[3] = ((chan & 3) << 6) | (fl7 >> 11); h[4] = (fl7 >> 3) & 0xff; h[5] = ((fl7 & 7) << 5) | 0x1f; h[6] = 0xfc;
+        parts.push(h, bytes.subarray(o, o + sz)); o += sz;
+      }
+      sample += per;
+    }
+    if (!sample) return null;
+    return { blob: new Blob(parts, { type: 'audio/aac' }), duration: (sample * 1024) / rate, channels: chan > 2 ? 2 : chan, rate };
+  }
+  return null; // no audio track
 }
 
 function stopKeepAlive() {
@@ -285,10 +410,16 @@ $('import').addEventListener('change', async (e) => {
   if (!f) return;
   try {
     notify('Importing…', { sticky: true });
-    const item = await saveBlob(f, f.name.replace(/\.[^.]+$/, ''));
+    let blob = f, hint = {};
+    // For MP4/MOV (screen recordings, m4a), keep only the AAC audio: small, and the video never gets loaded.
+    try {
+      const x = await extractAac(f);
+      if (x) { blob = x.blob; hint = { duration: x.duration, channels: x.channels, rate: x.rate }; }
+    } catch (_) { /* fall back to decoding the whole file */ }
+    const item = await saveBlob(blob, f.name.replace(/\.[^.]+$/, ''), hint);
     clearNotice(); await renderLibrary(); openEditor(item);
   } catch (err) {
-    notify('Couldn’t read that file as audio. Try an m4a, mp3, wav or mp4.', { error: true });
+    notify('Couldn’t read that file as audio (' + (err && err.message || 'unsupported') + '). If it is a long video with no AAC audio, try a shorter clip.', { error: true });
   }
 });
 
@@ -301,7 +432,7 @@ const ed = { item: null, buf: null, start: 0, end: 0, cursor: 0, zoom: 1, loop: 
 async function openEditor(item) {
   stopPlayback();
   try {
-    ed.buf = item._buf || (await decode(item.blob));
+    ed.buf = item._buf || (await decode(item.blob, item));
   } catch (_) { return notify('Couldn’t decode that recording.', { error: true }); }
   ed.item = item;
   ed.start = 0; ed.end = ed.buf.duration; ed.cursor = 0; ed.zoom = 1;
@@ -465,7 +596,12 @@ function renderSelection() {
   const sr = ed.buf.sampleRate;
   const a = Math.floor(ed.start * sr), b = Math.min(ed.buf.length, Math.ceil(ed.end * sr));
   const n = b - a, chs = Math.min(2, ed.buf.numberOfChannels);
-  const f = []; for (let c = 0; c < chs; c++) f.push(ed.buf.getChannelData(c).slice(a, b));
+  let f = []; for (let c = 0; c < chs; c++) f.push(ed.buf.getChannelData(c).slice(a, b));
+  let outCh = chs;
+  if ($('opt-mono').checked && chs === 2) { // average L+R into one channel: half the size
+    const m = new Float32Array(n); for (let i = 0; i < n; i++) m[i] = (f[0][i] + f[1][i]) / 2;
+    f = [m]; outCh = 1;
+  }
   if ($('opt-norm').checked) {
     let pk = 0; for (const ch of f) for (let i = 0; i < n; i++) { const v = Math.abs(ch[i]); if (v > pk) pk = v; }
     if (pk > 0.0001) { const g = 0.97 / pk; for (const ch of f) for (let i = 0; i < n; i++) ch[i] *= g; }
@@ -479,7 +615,7 @@ function renderSelection() {
     for (let i = 0; i < n; i++) { const s = clamp(ch[i], -1, 1); o[i] = s < 0 ? s * 0x8000 : s * 0x7fff; }
     return o;
   });
-  return { pcm: out, sr, n, chs };
+  return { pcm: out, sr, n, chs: outCh };
 }
 
 function encodeWav({ pcm, sr, n, chs }) {
@@ -519,7 +655,9 @@ $('export').onclick = async () => {
     const mp3 = $('fmt').value === 'mp3';
     await new Promise((r) => setTimeout(r)); // let the UI paint
     const sel = renderSelection();
-    const blob = mp3 ? await encodeMp3(sel, +$('bitrate').value, (p) => (bar.style.width = p * 100 + '%')) : encodeWav(sel);
+    // MP3 at sample rates below 32 kHz (MPEG-2) tops out at 160 kbps
+    const kbps = sel.sr < 32000 ? Math.min(+$('bitrate').value, 160) : +$('bitrate').value;
+    const blob = mp3 ? await encodeMp3(sel, kbps, (p) => (bar.style.width = p * 100 + '%')) : encodeWav(sel);
     bar.style.width = '100%';
     const fname = safeName($('name').value) + (mp3 ? '.mp3' : '.wav');
     outFile = new File([blob], fname, { type: blob.type });
@@ -527,7 +665,7 @@ $('export').onclick = async () => {
     ed.url = URL.createObjectURL(blob);
     $('result-audio').src = ed.url;
     $('download').href = ed.url; $('download').download = fname;
-    $('result-name').textContent = `${fname} · ${(blob.size / 1048576).toFixed(2)} MB · ${fmt(sel.n / sel.sr)}`;
+    $('result-name').textContent = `${fname} · ${(blob.size / 1048576).toFixed(2)} MB · ${fmt(sel.n / sel.sr)} · ${sel.chs === 1 ? 'mono' : 'stereo'}${mp3 ? ' · ' + kbps + ' kbps' : ''}`;
     $('share').hidden = !(navigator.canShare && navigator.canShare({ files: [outFile] }));
     $('result').hidden = false;
     $('result').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
