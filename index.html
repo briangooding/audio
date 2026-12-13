@@ -18,7 +18,7 @@
 <div class="app">
   <header>
     <h1>Sampler</h1>
-    <span class="sub">record · trim · export</span>
+    <span class="sub">record · trim · export</span><span id="ver" class="sub ver"></span>
   </header>
 
   <div id="notice" class="notice" hidden role="status"></div>
@@ -132,6 +132,15 @@
       </div>
     </section>
   </main>
+</div>
+
+<div id="busy" class="busy" hidden role="alert" aria-live="polite">
+  <div class="busy-card">
+    <div id="busy-title" class="busy-title">Working…</div>
+    <div id="busy-bar" class="busy-bar indet"><div id="busy-fill"></div></div>
+    <div id="busy-detail" class="hint"></div>
+    <div class="hint">Keep this screen open.</div>
+  </div>
 </div>
 
 <script src="vendor/lame.min.js"></script>
