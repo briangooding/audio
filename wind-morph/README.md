@@ -322,11 +322,11 @@ with one of those.
 
 ### Getting the plugin
 
-The Windows build workflow is not active in this repository yet (GitHub only
-runs workflows from the repository root; see the root `CLAUDE.md`). Until it is,
-build locally (see How it's built). When it runs, open the latest **Wind Morph**
-run under the **Actions** tab and download `WindMorph3-Windows` (the newest
-version only). It contains `Wind Morph 3.vst3`, the standalone
+Every push that changes this folder builds Wind Morph for Windows
+(`.github/workflows/wind-morph.yml` at the repository root; it can also be run
+by hand from the **Actions** tab). Open the latest **Wind Morph** run under the
+**Actions** tab and download `WindMorph3-Windows` (the newest version only;
+earlier builds stay available in older runs). It contains `Wind Morph 3.vst3`, the standalone
 `Wind Morph 3.exe`, and a `Demos` folder with recordings of the instruments and
 morphs made by the test run. Copy the `.vst3` to:
 
