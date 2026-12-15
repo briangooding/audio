@@ -1,3 +1,6 @@
-# Each app is its own repository, cloned into a folder here.
-# This repo only tracks the home page and shared docs, not the apps.
-/wind-morph/
+build/
+build-*/
+demos/
+.DS_Store
+.vscode/
+.idea/
