@@ -10,9 +10,6 @@ It is built for virtual guitar instruments as well as real guitars: put it
 straight after the guitar instrument (or the DI track) and before any amp or
 other effects.
 
-**Why it isn't called EBow:** EBow is a registered trademark of Heet Sound, so the
-plugin uses its own name.
-
 ## How it works
 
 A real magnetic bow is a feedback loop: a pickup coil hears the string, an
