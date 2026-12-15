@@ -1,9 +1,9 @@
 # Ear Trainer
 
-Phone-friendly web app for learning frequencies by ear. Single file, no dependencies.
+Learn frequencies by ear with a live spectrum, tone generator, quiz and sound level meter on your phone
 
 ## Live
-https://briangooding.github.io/ear-trainer/ (microphone needs https)
+https://briangooding.github.io/audio/ear-trainer/ (microphone needs https). Works once GitHub Pages is enabled for this repo (Settings, Pages, deploy from `main`, root folder).
 
 ## What it does
 - **Analyzer:** live spectrum (log frequency axis) plus a scrolling spectrogram, and a readout of the loudest frequency in Hz, nearest note, cents off and tonal band (bass, mids, presence...). Tap the spectrum to read any frequency.
@@ -28,4 +28,4 @@ Then open http://localhost:8000.
 Single file, no dependencies. The mic is opened with echo cancellation, noise suppression and auto-gain off so tones aren't filtered. Peak frequency uses a 16384-point FFT with parabolic interpolation (about ±1 Hz).
 
 ## Deploy
-Served from its original repository's GitHub Pages (https://briangooding.github.io/ear-trainer/). The copy in this repo's `ear-trainer/` folder is the project source.
+This folder is the app's only home; the original `ear-trainer` repository was deleted. Edit it here. GitHub Pages serves it from this repo's `main` branch, root folder, at the Live address above.
