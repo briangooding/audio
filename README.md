@@ -1,6 +1,6 @@
 # audio
 
-A collection of audio projects: two web apps and three VST3 plugins, one folder each.
+Build audio plugins and tools: Infinite Bow, Wind Morph, Photo Freq and an ear trainer
 
 ## Live
 N/A for the collection as a whole. Each web app has its own link in the table below; the plugins aren't hosted.
