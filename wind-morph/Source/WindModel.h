@@ -1,0 +1,435 @@
+#pragma once
+
+// The sound engine: physical models of wind instruments, with no JUCE
+// dependency so it can be measured on its own.
+//
+// Every wind instrument is a resonating tube (the bore) driven by something
+// that turns steady breath into vibration (the exciter). There are three kinds:
+//
+//   Jet   - air blown across an edge: dizi, xiao, flute, shakuhachi, ney
+//   Reed  - a vibrating reed: duduk, suona, clarinet, oboe, saxophone
+//   Lips  - the player's lips buzzing: trumpet, horn, trombone
+//
+// Each is a digital waveguide (a delay line the length of one trip down the
+// bore and back) closed by the exciter's nonlinearity, after the approach
+// described by Smith and Cook. A dizi-style membrane ("buzz"), breath noise,
+// a body resonance and human pitch behaviour (vibrato, scoops, drift) sit
+// around the waveguides.
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstdint>
+#include <vector>
+
+namespace wm
+{
+
+enum class Exciter { jet = 0, reed = 1, lips = 2 };
+constexpr int numExciters = 3;
+
+/** One instrument, in the units the interface shows. */
+struct InstrumentParams
+{
+    int   exciter    = 0;       // Exciter
+    float breath     = 0.7f;    // 0..1 how hard the player blows
+    float bore       = 0.5f;    // 0..1 jet: edge/end reflection; reed: conical(0)..cylindrical(1); lips: bell
+    float embouchure = 0.5f;    // 0..1 jet length / reed stiffness / lip tension
+    float brightness = 0.5f;    // 0..1 how little the bore damps high harmonics
+    float damping    = 0.3f;    // 0..1 overall loss in the bore
+    float noise      = 0.2f;    // 0..1 breath noise
+    float chiff      = 0.2f;    // 0..1 noisy burst at the start of a note
+    float buzz       = 0.0f;    // 0..1 membrane buzz (the dizi's dimo)
+    float bodyFreq   = 1000.0f; // Hz, body resonance centre
+    float bodyGain   = 0.0f;    // dB, -12..+12
+    float vibDepth   = 0.2f;    // 0..1 (1 = 45 cents)
+    float vibRate    = 5.0f;    // Hz
+    float scoop      = 0.0f;    // 0..1 notes start flat and bend up
+    float attack     = 60.0f;   // ms
+    float release    = 150.0f;  // ms
+    float level      = 0.0f;    // dB
+};
+
+/** Continuous blend between two instruments. Frequencies and times blend on a
+    log scale so the halfway point sounds halfway. */
+InstrumentParams blend (const InstrumentParams& a, const InstrumentParams& b, float t) noexcept;
+
+/** How much of each exciter is heard at a morph position. */
+std::array<float, numExciters> exciterWeights (const InstrumentParams& a, const InstrumentParams& b, float t) noexcept;
+
+enum class BreathSource { velocity = 0, breathCC = 1, expressionCC = 2, aftertouch = 3 };
+
+struct PerformanceParams
+{
+    bool  mono          = true;
+    float glideMs       = 60.0f;
+    BreathSource breathSource = BreathSource::velocity;
+    float velocitySens  = 0.6f;    // 0..1
+    float bendRange     = 2.0f;    // semitones
+
+    /** Wind Morph 2's extra realism: breath that wavers, pitch that follows
+        breath pressure, nasal and singing formants, finger-change dips and
+        note-to-note variation. Off, the sound is exactly Wind Morph 1's. */
+    bool  enhanced      = false;
+};
+
+//==============================================================================
+/** One recorded note of a real instrument, prepared for looped playback. */
+struct Sample
+{
+    float rootNote = 60.0f;        // MIDI note number (fractional) the recording sounds at
+    double sampleRate = 48000.0;
+    std::vector<float> data;       // mono; when looped, 4 extra samples wrap the loop for interpolation
+    int loopStart = 0, loopEnd = 0;
+    bool looped = false;
+};
+
+/** The recordings of one instrument. */
+struct SampleBank
+{
+    std::vector<Sample> samples;
+    float gain = 1.0f;             // brings the loop to the loudness of the model
+
+    bool empty() const noexcept                 { return samples.empty(); }
+
+    /** The recording whose pitch is nearest to a note, or null. */
+    const Sample* nearest (float note) const noexcept;
+};
+
+/** Fundamental of a steady sound in Hz by autocorrelation, or 0 if it has none. */
+float detectPitchHz (const float* data, int numSamples, double sampleRate, float minHz = 60.0f, float maxHz = 2400.0f);
+
+/** Prepares a recording for playback. `rootNote` < 0 means measure the pitch.
+    Chooses a seamless loop in the steady part (a whole number of periods,
+    with the join cross-faded). */
+Sample makeSample (std::vector<float> data, double sampleRate, float rootNote);
+
+/** RMS of a bank's looped (steady) sections, for matching its level to the model. */
+float steadyRms (const SampleBank&) noexcept;
+
+//==============================================================================
+namespace dsp
+{
+    /** Circular delay with 4-point Lagrange interpolation (flat enough for a
+        waveguide, and well behaved while its length changes). */
+    class Delay
+    {
+    public:
+        void setMaxSamples (int n);
+        void clear() noexcept;
+
+        void write (float x) noexcept
+        {
+            writePos = (writePos + 1) & mask;
+            buffer[(size_t) writePos] = x;
+        }
+
+        /** The sample written `delay` samples ago (delay >= 1). */
+        float read (float delay) const noexcept;
+
+    private:
+        std::vector<float> buffer;
+        int mask = 0, writePos = 0;
+    };
+
+    struct OnePoleLP
+    {
+        float a = 0.0f, z = 0.0f;
+        void setPole (float p) noexcept     { a = p; }
+        float process (float x) noexcept    { z = (1.0f - a) * x + a * z; return z; }
+        void reset() noexcept               { z = 0.0f; }
+    };
+
+    struct DCBlock
+    {
+        float r = 0.995f, x1 = 0.0f, y1 = 0.0f;
+        float process (float x) noexcept    { const float y = x - x1 + r * y1; x1 = x; y1 = y; return y; }
+        void reset() noexcept               { x1 = y1 = 0.0f; }
+    };
+
+    struct Biquad
+    {
+        float b0 = 1, b1 = 0, b2 = 0, a1 = 0, a2 = 0, z1 = 0, z2 = 0;
+
+        float process (float x) noexcept
+        {
+            const float y = b0 * x + z1;
+            z1 = b1 * x - a1 * y + z2;
+            z2 = b2 * x - a2 * y;
+            return y;
+        }
+
+        void reset() noexcept { z1 = z2 = 0.0f; }
+
+        void setPeak (double sr, double f, double q, double gainDb) noexcept;
+        void setBandPass (double sr, double f, double q) noexcept;
+        void setHighPass (double sr, double f, double q) noexcept;
+        void setLowPass (double sr, double f, double q) noexcept;
+
+        /** Two-pole resonator with zeros at DC and Nyquist, peak gain ~1 (the lip). */
+        void setResonance (double sr, double f, double radius) noexcept;
+    };
+
+    struct Noise
+    {
+        uint32_t state = 0x9E3779B9u;
+        float next() noexcept
+        {
+            state ^= state << 13; state ^= state >> 17; state ^= state << 5;
+            return (float) (int32_t) state * (1.0f / 2147483648.0f);
+        }
+    };
+}
+
+//==============================================================================
+/** Everything a voice needs for one control block (32 samples). */
+struct ControlFrame
+{
+    InstrumentParams inst;                       // blended
+    std::array<float, numExciters> weights {};   // exciter mix
+    PerformanceParams perf;
+    float pitchBend = 0.0f;                      // -1..1
+    float controller = 1.0f;                     // 0..1 breath/expression/aftertouch when used
+
+    // Reference recordings, per instrument slot. `refMix` is 0 when the layer is off or empty.
+    std::array<const SampleBank*, 2> bank {};
+    std::array<float, 2> refMix {};
+    std::array<float, 2> slotWeight { 1.0f, 0.0f };   // how much of each slot is heard (1 - morph, morph)
+};
+
+/** Keeps a waveguide in tune the way a player does by ear: it measures the
+    period the model actually settles on and nudges the bore length until it
+    matches the note. */
+class Intonation
+{
+public:
+    void prepare (double sampleRate) noexcept   { sr = sampleRate; reset (0.0f); }
+    void reset (float startCents) noexcept;
+
+    /** Moves to a new note without forgetting the signal (legato). */
+    void setCents (float c) noexcept            { cents = c; locked = false; }
+
+    /** Once per block: the pitch being aimed at. */
+    void setTarget (float hz) noexcept;
+
+    /** Called every sample with the model's output. */
+    void process (float x) noexcept;
+
+    /** Correction to apply to the model's frequency, in cents. */
+    float getCents() const noexcept             { return cents; }
+
+    /** True once a measurement was taken since the last reset or setCents. */
+    bool hasLocked() const noexcept             { return locked; }
+
+    /** True when the model is sounding but its fundamental isn't there: it has
+        jumped to a higher mode (the note "cracked"). */
+    bool isCracked() const noexcept             { return energyAll > 3.0e-3f && energyLow < 0.03f * energyAll; }
+
+    /** Samples since the fundamental last crossed zero going up, or -1. Two
+        models' values compare their phases (their filters are identical). */
+    double getTimeSinceCrossing() const noexcept { return seenCross ? sinceCross : -1.0; }
+
+private:
+    double sr = 48000.0;
+    float cents = 0.0f, targetPeriod = 100.0f, energyCoef = 0.001f;
+    dsp::Biquad band;
+    dsp::OnePoleLP smooth;
+    float prev = 0.0f, energyAll = 0.0f, energyLow = 0.0f;
+    double sinceCross = 0.0, accumPeriod = 0.0, accumTarget = 0.0;
+    int cycles = 0;
+    bool seenCross = false, locked = false;
+};
+
+class WindVoice
+{
+public:
+    void prepare (double sampleRate, uint32_t seed);
+    void reset();
+
+    /** Starts a note. If the voice is still sounding the breath carries on
+        (a re-tongued note), otherwise it starts from silence. */
+    void noteOn (int note, float velocity);
+
+    /** Mono legato: moves to a new pitch without re-articulating. */
+    void slideTo (int note, float velocity);
+
+    void noteOff() noexcept                     { gate = false; }
+
+    /** Adds this voice's output to `out`. `tuning` is the engine's per-note
+        memory of each model's correction, in cents [exciter][note]. */
+    void render (float* out, int numSamples, const ControlFrame&,
+                 std::array<std::array<float, 128>, numExciters>& tuning) noexcept;
+
+    bool isActive() const noexcept              { return active; }
+    bool isGateOn() const noexcept              { return gate; }
+    int getNote() const noexcept                { return note; }
+    uint64_t getAge() const noexcept            { return startOrder; }
+    void setAge (uint64_t a) noexcept           { startOrder = a; }
+
+    /** The pitch the voice is aiming at, including vibrato (for tests and display). */
+    float getCurrentFrequency() const noexcept  { return currentFreq; }
+
+private:
+    // The three waveguides, one per exciter.
+    enum Model { jetModel = 0, reedModel = 1, lipModel = 2, numModels = 3 };
+
+    void updateCoefficients (const ControlFrame&) noexcept;
+    float tickJet (float pressure) noexcept;
+    float tickReed (float pressure) noexcept;
+    float tickLips (float pressure) noexcept;
+    float modelFreq (int model) const noexcept
+    {
+        return currentFreq * std::exp2 ((intonation[(size_t) model].getCents() + phaseTrim[(size_t) model]) / 1200.0f);
+    }
+
+    /** During a morph between exciters, keeps the quieter model's fundamental
+        in phase with the louder one's, so the blend never cancels. */
+    void alignPhases() noexcept;
+    void alignReferences (const std::array<float, 2>& refW) noexcept;
+
+    double sr = 48000.0;
+    dsp::Noise noise;
+
+    // State.
+    bool active = false, gate = false, fresh = true;
+    int note = 60;
+    float velocity = 0.8f;
+    uint64_t startOrder = 0;
+    float currentPitch = 60.0f, targetPitch = 60.0f;   // MIDI note numbers
+    float currentFreq = 261.6f;
+    float envelope = 0.0f;        // 0..1 breath on/off shape
+    float pressure = 0.0f;        // smoothed breath level
+    float fadeGain = 0.0f;        // final safety fade
+    float chiffEnv = 0.0f;
+    float scoopDecay = 0.0f;
+    float vibPhase = 0.0f, timeSinceOn = 0.0f;
+    float drift = 0.0f, driftTarget = 0.0f, driftTimer = 0.0f;
+    float silentTime = 0.0f;
+    std::array<Intonation, numModels> intonation;
+    std::array<float, numModels> modelWeight {};
+    std::array<float, numModels> phaseTrim {};      // cents, from alignPhases
+    std::array<float, numModels> crackTime {};      // seconds the fundamental has been missing
+    std::array<float, numModels> guard {};          // 0..1 how much the player is easing off to recover it
+
+    // Jet.
+    dsp::Delay jetBore, jetDelay;
+    dsp::OnePoleLP jetLoss;
+    dsp::DCBlock jetDC;
+    float jetBoreLen = 100.0f, jetLen = 30.0f, jetRefl = 0.5f, endRefl = 0.5f, jetLoopGain = 1.0f;
+
+    // Reed: one bore read at half a period (inverted, the cylinder's odd
+    // harmonics) and at a full period (the cone's even harmonics).
+    dsp::Delay reedBore;
+    dsp::OnePoleLP reedLoss;
+    dsp::DCBlock reedDC;
+    float reedLen = 100.0f, reedSlope = -0.4f, reedLoopGain = 0.95f, reedHalfGain = 0.5f, reedFullGain = 0.5f;
+
+    // Lips.
+    dsp::Delay lipBore;
+    dsp::Biquad lipFilter;
+    dsp::OnePoleLP lipLoss;
+    dsp::DCBlock lipDC;
+    float lipBoreLen = 200.0f, lipReflect = 0.85f, lipRest = 0.3f;
+
+    // Shared colour.
+    dsp::Biquad buzzHP, buzzBP, body, airBP, outLP;
+    dsp::DCBlock outDC;
+
+    // Per-block derived values.
+    float attackCoef = 0.0f, releaseCoef = 0.0f, fadeCoef = 0.0f, pressureCoef = 0.0f;
+    float breathTarget = 0.0f, levelGain = 1.0f;
+    float noiseAmt = 0.0f, chiffAmt = 0.0f, buzzAmt = 0.0f, airAmt = 0.0f;
+
+    // Reference recordings: one player per instrument slot.
+    struct RefPlayer
+    {
+        const SampleBank* bank = nullptr;
+        const Sample* sample = nullptr;
+        double pos = 0.0;
+        float fade = 1.0f;
+    };
+    float readRef (RefPlayer&, double ratio) noexcept;
+    void chooseSamples (const ControlFrame&) noexcept;
+
+    std::array<RefPlayer, 2> ref;
+    std::array<Intonation, 2> refPhase;     // finds each recording's fundamental phase
+    std::array<float, 2> refTrim {};        // cents, from alignReferences
+    float refEnv = 0.0f, modelGain = 1.0f;
+    bool refRestart = false;
+
+    // Wind Morph 2 realism.
+    dsp::Biquad formJet, formReed1, formReed2, formLip;
+    float breathWob = 0.0f, wobTarget = 0.0f, wobTimer = 0.0f, onsetCents = 0.0f, dip = 0.0f, noteBreath = 1.0f;
+    bool enhanced = false;
+};
+
+//==============================================================================
+/** The voices, note handling and the morph between two instruments. */
+class WindEngine
+{
+public:
+    static constexpr int maxVoices = 8;
+    static constexpr int controlBlock = 32;
+
+    void prepare (double sampleRate);
+    void reset();
+
+    void setInstruments (const InstrumentParams& a, const InstrumentParams& b) noexcept { instA = a; instB = b; }
+    void setMorph (float m) noexcept            { morphTarget = std::clamp (m, 0.0f, 1.0f); }
+    void setPerformance (const PerformanceParams& p) noexcept { perf = p; }
+
+    /** Turns an instrument off: with only A (or only B) on, that instrument
+        is heard on its own, whatever the morph is. At least one stays on. */
+    void setSlotsEnabled (bool a, bool b) noexcept { slotOn[0] = a || ! b; slotOn[1] = b || ! a; }
+
+    /** Reference recordings for a slot. The bank must outlive its use here;
+        mix 0 turns the layer off. */
+    void setReference (int slot, const SampleBank* bank, float mix) noexcept
+    {
+        refBank[(size_t) slot] = bank;
+        refMix[(size_t) slot] = bank != nullptr && ! bank->empty() ? std::clamp (mix, 0.0f, 1.0f) : 0.0f;
+    }
+
+    void noteOn (int note, float velocity);
+    void noteOff (int note);
+    void allNotesOff();
+    void setPitchBend (float v) noexcept        { pitchBend = v; }
+    void setController (float v) noexcept       { controller = std::clamp (v, 0.0f, 1.0f); }
+    void setSustain (bool down);
+
+    /** Renders mono into `out` (overwrites). */
+    void render (float* out, int numSamples) noexcept;
+
+    float getSmoothedMorph() const noexcept     { return morph; }
+    int getNumActiveVoices() const noexcept;
+    const WindVoice& getVoice (int i) const     { return voices[(size_t) i]; }
+
+private:
+    WindVoice* findVoiceFor (int note);
+
+    std::array<WindVoice, maxVoices> voices;
+    std::array<std::array<float, 128>, numExciters> tuning {};   // learned corrections, cents
+    InstrumentParams instA, instB;
+    PerformanceParams perf;
+    double sr = 48000.0;
+    float morph = 0.0f, morphTarget = 0.0f, morphCoef = 0.0f;
+    float pitchBend = 0.0f, controller = 1.0f;
+    uint64_t counter = 0;
+    bool sustainDown = false;
+    bool slotOn[2] = { true, true };
+    std::array<const SampleBank*, 2> refBank {};
+    std::array<float, 2> refMix {};
+
+    // Mono mode keeps the held keys so releasing one returns to the previous (like a real legato line).
+    std::vector<int> heldNotes;
+    std::vector<int> sustainedNotes;
+};
+
+} // namespace wm
+
+namespace wm
+{
+/** The loudness (RMS) of an instrument's model on one note, for matching
+    recordings to it. Allocates; call from a background thread. */
+float measureModelRms (const InstrumentParams&, int note, double sampleRate, bool enhanced);
+}

@@ -1,0 +1,6 @@
+build/
+build-*/
+demos/
+.DS_Store
+.vscode/
+.idea/
