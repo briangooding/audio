@@ -124,6 +124,11 @@ public:
     bool waitForReferences (int timeoutMs);
 #endif
 
+#if WM_VARIANT >= 2
+    /** Wind Morph 3: the tradition of the instrument loaded in a slot, or null (western). */
+    const wm::Tradition* getTradition (int slot) const;
+#endif
+
     juce::MidiKeyboardState keyboardState;
     juce::AudioProcessorValueTreeState apvts;
 
@@ -157,6 +162,11 @@ private:
     juce::ThreadPool referencePool { 1 };
     std::atomic<bool> shuttingDown { false };
     void loadReferenceNow (int slot, int generation, juce::File folder, wm::InstrumentParams params);
+#endif
+#if WM_VARIANT >= 2
+    std::array<std::atomic<const wm::Tradition*>, 2> traditions {};
+    std::atomic<float>* traditionParam = nullptr, *tuningParam = nullptr, *tonicParam = nullptr, *droneParam = nullptr;
+    void updateTraditions();
 #endif
     juce::HeapBlock<float> mono;
     int monoSize = 0;

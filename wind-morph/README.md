@@ -110,10 +110,12 @@ that uses an older one keeps loading it and sounding the same.
 | --- | --- | --- |
 | 1 | Wind Morph | Two instruments, morph, 33 factory patches, saved patches, two skins |
 | 2 | Wind Morph 2 | Switch either instrument off; reference recordings of real instruments, blended with or instead of the model; more realistic breath, pitch and body |
+| 3 | Wind Morph 3 | Eastern playing: natural scales with veiled half-holed notes, grace notes, enbai, meend and yuri, each instrument's own body, free reeds, the dimo and the hulusi's drone, optional traditional intonation |
 
-Wind Morph 2 plays alongside version 1: both can be installed at once. Patches
-saved in version 1 open in version 2 (both instruments switched on); a version 2
-patch opens in version 1 with the new settings ignored.
+All three can be installed at once. Patches saved in an older version open in a
+newer one (missing settings keep their current values; a version 1 patch turns
+both instruments on); a newer patch opens in an older version with the new
+settings ignored.
 
 #### Wind Morph 2
 
@@ -162,6 +164,61 @@ by ear and by measurement against the model's own behaviour (tuning, level and
 smooth morphs are tested), not against real recordings. Reference recordings
 are the way to hold the model up to the real thing and judge it.
 
+#### Wind Morph 3
+
+Wind Morph 2 played every instrument of a family the same way: a dizi and a xiao
+differed only in their knob settings, with the same generic flute resonance, the
+same plain vibrato and no idea which notes are natural on the instrument. Real
+Eastern playing lives in exactly those details, so Wind Morph 3 gives each Eastern
+instrument its **tradition**: how it is built and how it is traditionally played.
+It follows the instrument loaded in each slot (A and B) and blends with the morph.
+Western instruments sound exactly as in Wind Morph 2 (checked bit for bit).
+
+- **Natural scale and half-holed notes.** Each instrument knows its key and which
+  notes are open fingerings (the shakuhachi's D F G A C, the duduk's A minor, the
+  bansuri's Sa on D, ...). Other notes must be half-holed or cross-fingered, which
+  on the real instrument makes them veiled: darker, breathier and a little softer.
+  The shakuhachi's meri notes are the strongest example (about 3 dB softer and a
+  quarter darker); open notes are untouched. They stay in tune.
+- **Ornaments.** Grace notes that flick up to the next open note before landing
+  (the duduk, the dizi's die yin, the bansuri's and shehnai's kan), not on every
+  note; slow slides between slurred notes (meend, bansuri and shehnai); the
+  hichiriki's **enbai**, where a slur swings below the new note and rises into it;
+  and the shakuhachi's **yuri**, a vibrato that starts slow and shallow and
+  quickens. Ney, xiao and others put part of their vibrato in the breath rather
+  than the pitch.
+- **Each instrument's own body.** Two resonances per instrument replace the
+  family's generic ones: the duduk's dark, wide reed, the suona's blaring bell,
+  the shehnai's narrow nasal peaks, the xiao's soft top.
+- **Physics specific to the instrument.** On the end- and rim-blown flutes
+  (shakuhachi, ney, xiao) the breath noise pulses with the jet's swing instead of
+  hissing steadily. The dizi's dimo membrane barely buzzes when played softly and
+  rattles when pushed. Hulusi, bawu and sheng are free reeds: the reed sets the
+  pitch, so blowing harder hardly bends it (0.3 cents from soft to loud, against
+  2.3 cents for a beating reed). The hulusi's **drone pipe** sounds the key note
+  under the melody (Mono mode).
+
+The **Eastern playing** row under Performance controls it:
+
+- **Tradition**: how much ornament and half-hole colour you hear. 0% plays the
+  instrument plainly; the instrument's body and physics stay.
+- **Drone**: the hulusi's drone level.
+- **Tuning**: *Equal* (default, in tune with other instruments) or *Traditional*,
+  which moves each scale degree to its tradition's intonation, measured from the
+  tonic: Chinese pure fifths (fa a little sharp, ti a little flat), Hindustani just
+  intonation (bansuri, shehnai), makam Rast with neutral 3rd and 7th (ney, about
+  30 cents low), softer neutral intervals for the duduk, Japanese and gagaku
+  tunings. These are approximations of each tradition, not one exact system.
+- **Tonic**: the home note of the music. It decides which notes count as open,
+  where traditional intonation is measured from, and the drone's pitch.
+  *Instrument's key* uses each instrument's own.
+
+The line beside them summarizes the tradition of the instruments in A and B. The
+traditions were set from how the instruments are built and played, and tested
+against the model's own behavior (tuning, level, smooth morphs and that each
+effect happens), not against recordings; reference recordings remain the way to
+compare with the real thing.
+
 ## How to use
 
 Load the plugin in your DAW (see Getting the plugin under Deploy to download a build), then use the controls described below.
@@ -209,16 +266,16 @@ GCC/Clang). JUCE 8 is downloaded during configuration.
     cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
     cmake --build build --config Release
 
-This builds every version (`WindMorph`, `WindMorph2`). Add `--target
-WindMorph2_VST3` to build just the newest. The plugin ends up in
-`build/WindMorph2_artefacts/Release/VST3` (on macOS an
+This builds every version (`WindMorph`, `WindMorph2`, `WindMorph3`). Add `--target
+WindMorph3_VST3` to build just the newest. The plugin ends up in
+`build/WindMorph3_artefacts/Release/VST3` (on macOS an
 AU is built too). Linux also needs the development packages for ALSA, X11
 (Xext, Xrandr, Xinerama, Xcursor, Xcomposite), FreeType and Fontconfig.
 
 #### Tests
 
-    build/WindMorph2RenderTest_artefacts/Release/WindMorph2RenderTest [output-dir]
-    build/WindMorph2HostCheck_artefacts/Release/WindMorph2HostCheck "build/WindMorph2_artefacts/Release/VST3/Wind Morph 2.vst3"
+    build/WindMorph3RenderTest_artefacts/Release/WindMorph3RenderTest [output-dir]
+    build/WindMorph3HostCheck_artefacts/Release/WindMorph3HostCheck "build/WindMorph3_artefacts/Release/VST3/Wind Morph 3.vst3"
 
 The render test plays every instrument across its range and checks its pitch
 (within 12 cents) and level. It also sweeps every Morphs patch from A to B
@@ -227,7 +284,12 @@ jumps (under 3 dB per 40 ms). It plays every factory patch through the
 plugin, checks headroom, legato and the mod wheel, saves and reloads a patch
 and the project state, checks Wind Morph 2's instrument switches and reference
 recordings (a made-up recording is loaded, played at other pitches, blended and
-checked for level and tuning), and draws both skins. Given an output directory it
+checked for level and tuning), and draws both skins. For Wind Morph 3 it plays
+every instrument and morph again with Eastern playing on, checks western
+instruments are bit-identical to Wind Morph 2, and checks each tradition effect:
+veiled meri notes, the ney's traditional neutral third, duduk grace notes (some,
+not all, landing in tune), the hichiriki's enbai, free-reed pitch, and the drone
+following the tonic. Given an output directory it
 writes demo recordings and screenshots there. The host check loads the built
 VST3 through a VST3 host and plays a note.
 
@@ -242,9 +304,11 @@ cracked attack can still happen.
 ### Layout
 
 - `Source/PluginConfig.h`: which version the sources build (`WM_VARIANT`)
-- `Source/WindModel.*`: the physical models, voices, intonation, morph and the
-  reference-recording player (no JUCE, so it can be tested on its own)
-- `Source/Instruments.*`: the instrument library and factory patches
+- `Source/WindModel.*`: the physical models, voices, intonation, morph, the
+  reference-recording player and Wind Morph 3's Eastern playing (no JUCE, so it
+  can be tested on its own)
+- `Source/Instruments.*`: the instrument library, factory patches and the
+  Eastern instruments' traditions
 - `Source/PluginProcessor.*`: parameters, MIDI, reverb, patches, state
 - `Source/PluginEditor.*`: the interface and the two skins
 
@@ -258,11 +322,12 @@ with one of those.
 
 ### Getting the plugin
 
-Every push that changes this folder builds Wind Morph for Windows: open the
-latest **Wind Morph** run under the repository's **Actions** tab and download
-`WindMorph2-Windows` (the newest version only; earlier builds stay available in
-older runs). It contains `Wind Morph 2.vst3`, the standalone
-`Wind Morph 2.exe`, and a `Demos` folder with recordings of the instruments and
+The Windows build workflow is not active in this repository yet (GitHub only
+runs workflows from the repository root; see the root `CLAUDE.md`). Until it is,
+build locally (see How it's built). When it runs, open the latest **Wind Morph**
+run under the **Actions** tab and download `WindMorph3-Windows` (the newest
+version only). It contains `Wind Morph 3.vst3`, the standalone
+`Wind Morph 3.exe`, and a `Demos` folder with recordings of the instruments and
 morphs made by the test run. Copy the `.vst3` to:
 
 `C:\Program Files\Common Files\VST3`, then rescan plugins in your DAW. The

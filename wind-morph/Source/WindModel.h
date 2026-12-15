@@ -71,6 +71,41 @@ struct PerformanceParams
         breath pressure, nasal and singing formants, finger-change dips and
         note-to-note variation. Off, the sound is exactly Wind Morph 1's. */
     bool  enhanced      = false;
+
+    /** Wind Morph 3's Eastern playing (see Tradition). Off, the sound is
+        exactly Wind Morph 2's; western instruments sound the same either way. */
+    bool  eastern       = false;
+    float tradition     = 0.6f;    // 0..1 how much traditional ornament and fingering colour
+    bool  traditionalTuning = false;
+    int   tonic         = -1;      // pitch class 0..11, or -1 for each instrument's own key
+    float drone         = 0.5f;    // 0..1 level of a built-in drone pipe (hulusi)
+};
+
+//==============================================================================
+/** Wind Morph 3: how an Eastern instrument is built and traditionally played,
+    beyond what its knobs describe. Western instruments have none. */
+struct Tradition
+{
+    int tonic = 0;                    // pitch class of the instrument's home note (0 = C)
+    uint16_t openNotes = 0xFFF;       // bit k: k semitones above the tonic is an open (natural) fingering
+    std::array<float, 12> cents {};   // traditional intonation of each degree above the tonic, in cents
+    float halfHole = 0.0f;            // how much darker, breathier and softer a half-holed or cross-fingered note is
+
+    // Two resonances of the real body, in place of the family's generic ones.
+    float f1Hz = 1000.0f, f1Db = 0.0f, f1Q = 1.5f;
+    float f2Hz = 3000.0f, f2Db = 0.0f, f2Q = 2.0f;
+
+    float grace = 0.0f;               // chance of an upper-neighbour grace note on a tongued note
+    float graceMs = 60.0f;            // its length
+    float slurDip = 0.0f;             // slurs swing in from below (the hichiriki's enbai)
+    float meend = 0.0f;               // slurs glide slowly (the bansuri's and shehnai's meend)
+    float yuri = 0.0f;                // vibrato that starts slow and quickens (the shakuhachi's yuri)
+    float breathVib = 0.0f;           // share of the vibrato made with the breath rather than the pitch
+    float pulsedAir = 0.0f;           // breath noise that pulses with the jet's oscillation (end- and rim-blown flutes)
+    float freeReed = 0.0f;            // the pitch is set by a free reed, so breath barely bends it
+    float dimo = 0.0f;                // a membrane whose buzz grows with the breath (the dizi)
+    float drone = 0.0f;               // level of a drone pipe on the tonic (the hulusi)
+    int droneNote = 60;               // the drone's pitch, moved to the chosen tonic when there is one
 };
 
 //==============================================================================
@@ -195,6 +230,9 @@ struct ControlFrame
     std::array<const SampleBank*, 2> bank {};
     std::array<float, 2> refMix {};
     std::array<float, 2> slotWeight { 1.0f, 0.0f };   // how much of each slot is heard (1 - morph, morph)
+
+    // Wind Morph 3: each slot's tradition, or null (western, or Eastern playing off).
+    std::array<const Tradition*, 2> tradition {};
 };
 
 /** Keeps a waveguide in tune the way a player does by ear: it measures the
@@ -361,6 +399,21 @@ private:
     dsp::Biquad formJet, formReed1, formReed2, formLip;
     float breathWob = 0.0f, wobTarget = 0.0f, wobTimer = 0.0f, onsetCents = 0.0f, dip = 0.0f, noteBreath = 1.0f;
     bool enhanced = false;
+
+    // Wind Morph 3 Eastern playing.
+    void easternBlock (const ControlFrame&, float blockSeconds) noexcept;
+    struct Eastern
+    {
+        bool on = false;                // a tradition is heard in this block
+        float weight = 0.0f;            // how much of the sound is Eastern (0..1)
+        float halfHole = 0.0f, tuneCents = 0.0f, yuri = 0.0f, breathVib = 0.0f, meend = 0.0f;
+        float pulsedAir = 0.0f, freeReed = 0.0f, dimo = 0.0f, drone = 0.0f, droneHz = 0.0f;
+    } east;
+    dsp::Noise ornamentRng;            // separate from the sound's noise, so nothing else changes
+    dsp::Biquad formEast1, formEast2;
+    bool graceDue = false, slurDue = false, tuneSnap = true;
+    float graceChance = 1.0f, graceLeft = 0.0f, graceSemis = 0.0f, ornament = 0.0f, slurOffset = 0.0f, slurFast = 0.0f, slurSlow = 0.0f, slurFrom = 0.0f;
+    float halfSmooth = 0.0f, tuneSmooth = 0.0f, airFollow = 0.0f, dronePhase = 0.0f, droneEnv = 0.0f;
 };
 
 //==============================================================================
@@ -380,6 +433,10 @@ public:
 
     /** Turns an instrument off: with only A (or only B) on, that instrument
         is heard on its own, whatever the morph is. At least one stays on. */
+    /** Wind Morph 3: each instrument's tradition (null for western ones).
+        Used only when PerformanceParams::eastern is on. */
+    void setTraditions (const Tradition* a, const Tradition* b) noexcept { tradition = { a, b }; }
+
     void setSlotsEnabled (bool a, bool b) noexcept { slotOn[0] = a || ! b; slotOn[1] = b || ! a; }
 
     /** Reference recordings for a slot. The bank must outlive its use here;
@@ -419,6 +476,7 @@ private:
     bool slotOn[2] = { true, true };
     std::array<const SampleBank*, 2> refBank {};
     std::array<float, 2> refMix {};
+    std::array<const Tradition*, 2> tradition {};
 
     // Mono mode keeps the held keys so releasing one returns to the previous (like a real legato line).
     std::vector<int> heldNotes;

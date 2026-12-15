@@ -43,6 +43,19 @@ namespace
     // Output levels of the three waveguides differ a lot; these bring a typical
     // note of each to about the same loudness (measured by the render test).
     constexpr float jetNorm = 0.21f, reedNorm = 0.75f, lipNorm = 1.1f;
+
+    // Wind Morph 3: scale degrees of a tradition.
+    int degreeOf (int note, int tonic) noexcept         { return ((note - tonic) % 12 + 12) % 12; }
+    bool isOpen (const Tradition& t, int note, int tonic) noexcept { return ((t.openNotes >> degreeOf (note, tonic)) & 1) != 0; }
+
+    /** The next open note above, in semitones: where a grace note flicks to. */
+    float upperNeighbour (const Tradition& t, int note, int tonic) noexcept
+    {
+        for (int k = 1; k <= 3; ++k)
+            if (isOpen (t, note + k, tonic))
+                return (float) k;
+        return 2.0f;
+    }
 }
 
 //==============================================================================
@@ -247,6 +260,7 @@ void WindVoice::prepare (double sampleRate, uint32_t seed)
 {
     sr = sampleRate;
     noise.state = seed | 1u;
+    ornamentRng.state = (seed * 2654435761u) | 1u;
 
     // Room for the lowest note (MIDI 12, ~16 Hz) on the longest waveguide
     // (two periods), plus the tuning correction.
@@ -292,6 +306,12 @@ void WindVoice::reset()
     breathWob = wobTarget = onsetCents = dip = 0.0f;
     wobTimer = 0.0f;
     noteBreath = 1.0f;
+    east = {};
+    formEast1.reset(); formEast2.reset();
+    graceDue = slurDue = false;
+    tuneSnap = true;
+    graceLeft = graceSemis = ornament = slurOffset = slurFast = slurSlow = 0.0f;
+    halfSmooth = tuneSmooth = airFollow = dronePhase = droneEnv = 0.0f;
 }
 
 void WindVoice::noteOn (int newNote, float vel)
@@ -322,6 +342,12 @@ void WindVoice::noteOn (int newNote, float vel)
         noteBreath = 1.0f + noise.next() * 0.04f;
         dip = 0.0f;
     }
+
+    // Wind Morph 3: whether this note gets a grace note is decided when the
+    // block knows the instrument's tradition.
+    graceDue = true;
+    graceChance = 0.5f + 0.5f * ornamentRng.next();
+    tuneSnap = true;
 }
 
 void WindVoice::slideTo (int newNote, float vel)
@@ -332,6 +358,9 @@ void WindVoice::slideTo (int newNote, float vel)
         return;
     }
 
+    slurDue = true;
+    slurFrom = targetPitch;
+    graceLeft = 0.0f;
     note = newNote;
     velocity = std::clamp (vel, 0.0f, 1.0f);
     targetPitch = (float) newNote;
@@ -426,10 +455,12 @@ void WindVoice::updateCoefficients (const ControlFrame& c) noexcept
     {
         // Resonances of the real bodies that a bare waveguide lacks: the
         // flute's singing band, the reed's nasal pair, the horn's bell.
-        formJet.setPeak (sr, 2700.0, 1.4, 3.0 * (double) c.weights[0]);
-        formReed1.setPeak (sr, 1300.0, 2.2, 4.0 * (double) c.weights[1]);
-        formReed2.setPeak (sr, 3000.0, 2.6, 2.5 * (double) c.weights[1]);
-        formLip.setPeak (sr, 1700.0, 1.2, 3.0 * (double) c.weights[2]);
+        // In Wind Morph 3 an Eastern instrument's own resonances take their place.
+        const double fam = east.on ? 1.0 - (double) east.weight : 1.0;
+        formJet.setPeak (sr, 2700.0, 1.4, 3.0 * (double) c.weights[0] * fam);
+        formReed1.setPeak (sr, 1300.0, 2.2, 4.0 * (double) c.weights[1] * fam);
+        formReed2.setPeak (sr, 3000.0, 2.6, 2.5 * (double) c.weights[1] * fam);
+        formLip.setPeak (sr, 1700.0, 1.2, 3.0 * (double) c.weights[2] * fam);
     }
 }
 
@@ -530,6 +561,132 @@ void WindVoice::alignPhases() noexcept
     phaseTrim[(size_t) follow] = std::clamp ((float) (-60.0 * d), -40.0f, 40.0f);
 }
 
+void WindVoice::easternBlock (const ControlFrame& c, float blockSeconds) noexcept
+{
+    const bool wasOn = east.on;
+    east = {};
+    std::array<float, 2> w {};
+    for (size_t k = 0; k < 2; ++k)
+        w[k] = c.perf.eastern && c.tradition[k] != nullptr ? std::max (0.0f, c.slotWeight[k]) : 0.0f;
+    const float total = w[0] + w[1];
+    if (total < 1.0e-4f)
+    {
+        if (wasOn)
+        {
+            ornament = slurOffset = slurFast = slurSlow = graceLeft = 0.0f;
+            halfSmooth = tuneSmooth = 0.0f;
+            tuneSnap = true;
+        }
+        graceDue = slurDue = false;
+        return;
+    }
+
+    const float style = clamp01 (c.perf.tradition);
+    const int noteIndex = std::clamp ((int) std::lround (targetPitch), 0, 127);
+    const size_t lead = w[1] > w[0] ? 1 : 0;
+    const Tradition& lt = *c.tradition[lead];
+    const int leadTonic = c.perf.tonic >= 0 ? c.perf.tonic % 12 : lt.tonic;
+
+    float halfHole = 0.0f, tune = 0.0f, grace = 0.0f, graceMs = 0.0f, slurDip = 0.0f;
+    float g1 = 0.0f, g2 = 0.0f, drone = 0.0f;
+    for (size_t k = 0; k < 2; ++k)
+    {
+        if (w[k] <= 0.0f)
+            continue;
+        const Tradition& t = *c.tradition[k];
+        const int tonic = c.perf.tonic >= 0 ? c.perf.tonic % 12 : t.tonic;
+        const float wk = w[k];
+
+        // A note outside the instrument's natural scale is half-holed or
+        // cross-fingered: veiled, breathier and a little softer.
+        halfHole += wk * (isOpen (t, noteIndex, tonic) ? 0.0f : t.halfHole) * style;
+        if (c.perf.traditionalTuning)
+            tune += wk * t.cents[(size_t) degreeOf (noteIndex, tonic)];
+
+        east.yuri      += wk * t.yuri * style;
+        east.breathVib += wk * t.breathVib * style;
+        east.meend     += wk * t.meend * style;
+        east.pulsedAir += wk * t.pulsedAir;
+        east.freeReed  += wk * t.freeReed;
+        east.dimo      += wk * t.dimo;
+        grace   += wk * t.grace * style;
+        graceMs += wk * t.graceMs / total;
+        slurDip += wk * t.slurDip * style;
+        drone   += wk * t.drone;
+        g1 += wk * t.f1Db;
+        g2 += wk * t.f2Db;
+    }
+
+    // The body's resonances, blended between the two instruments.
+    {
+        const Tradition* a = w[0] > 0.0f ? c.tradition[0] : c.tradition[1];
+        const Tradition* b = w[1] > 0.0f ? c.tradition[1] : c.tradition[0];
+        const float t = w[0] > 0.0f && w[1] > 0.0f ? w[1] / total : 0.0f;
+        formEast1.setPeak (sr, logLerp (a->f1Hz, b->f1Hz, t), lerp (a->f1Q, b->f1Q, t), (double) g1);
+        formEast2.setPeak (sr, logLerp (a->f2Hz, b->f2Hz, t), lerp (a->f2Q, b->f2Q, t), (double) g2);
+    }
+
+    // A drone pipe sounds the tonic for as long as the breath lasts (one
+    // breath, so only in mono, where the notes are one line).
+    if (c.perf.mono && drone > 0.0f && c.perf.drone > 0.0f)
+    {
+        int dn = lt.droneNote;
+        if (c.perf.tonic >= 0)
+            dn += (degreeOf (leadTonic, dn % 12) + 6) % 12 - 6;
+        east.drone = drone * clamp01 (c.perf.drone);
+        east.droneHz = midiToHz ((float) dn);
+    }
+
+    // Grace note: a quick flick to the next open note above, then down onto the note.
+    if (graceDue)
+    {
+        graceDue = false;
+        if (graceChance < grace)
+        {
+            graceSemis = upperNeighbour (lt, noteIndex, leadTonic);
+            graceLeft = graceMs * 0.001f * (0.8f + 0.2f * (1.0f + ornamentRng.next()));
+            ornament = graceSemis;
+        }
+    }
+
+    // Slurs swing below the new note just as the slide arrives, then rise
+    // into it (enbai), further for wider leaps: the difference of a fast and
+    // a slow decay, which starts at zero, dips and settles.
+    if (slurDue)
+    {
+        slurDue = false;
+        const float leap = std::min (7.0f, std::abs (targetPitch - slurFrom));
+        slurFast = slurSlow = 2.0f * std::min (1.6f, slurDip * (0.6f + 0.1f * leap));
+    }
+
+    const int n = (int) std::lround (blockSeconds * (float) sr);
+    float target = 0.0f;
+    if (graceLeft > 0.0f)
+    {
+        graceLeft -= blockSeconds;
+        target = graceSemis;
+    }
+    ornament += (target - ornament) * timeCoef (sr, 9.0f, n);
+    if (std::abs (ornament) < 1.0e-4f) ornament = 0.0f;
+    const float slideMs = std::max (5.0f, c.perf.glideMs * (1.0f + 3.0f * east.meend));
+    slurFast *= 1.0f - timeCoef (sr, slideMs, n);
+    slurSlow *= 1.0f - timeCoef (sr, 3.0f * slideMs + 120.0f, n);
+    slurOffset = slurFast - slurSlow;
+    if (std::abs (slurOffset) < 1.0e-4f && slurSlow < 1.0e-3f) slurOffset = slurFast = slurSlow = 0.0f;
+
+    halfSmooth += (halfHole - halfSmooth) * timeCoef (sr, 25.0f, n);
+    if (tuneSnap || ! wasOn)
+        tuneSmooth = tune;
+    else
+        tuneSmooth += (tune - tuneSmooth) * timeCoef (sr, slideMs, n);
+    tuneSnap = false;
+
+    east.on = true;
+    east.weight = std::min (1.0f, total);
+    east.halfHole = halfSmooth;
+    east.tuneCents = tuneSmooth;
+}
+
 void WindVoice::render (float* out, int numSamples, const ControlFrame& c,
                         std::array<std::array<float, 128>, numExciters>& tuning) noexcept
 {
@@ -564,17 +721,27 @@ void WindVoice::render (float* out, int numSamples, const ControlFrame& c,
             breathTarget = std::min (breathTarget, 0.9f);
     }
 
+    easternBlock (c, blockSeconds);
+
     // Pitch (control rate): glide, scoop, delayed vibrato and slow drift.
     float vib = 0.0f;
     {
-        currentPitch += (targetPitch - currentPitch) * timeCoef (sr, std::max (5.0f, c.perf.glideMs), numSamples);
+        const float glideMs = east.on ? c.perf.glideMs * (1.0f + 3.0f * east.meend) : c.perf.glideMs;
+        currentPitch += (targetPitch - currentPitch) * timeCoef (sr, std::max (5.0f, glideMs), numSamples);
 
         scoopDecay *= 1.0f - timeCoef (sr, 40.0f + 260.0f * p.scoop, numSamples);
         const float scoop = -1.2f * p.scoop * scoopDecay;
 
         timeSinceOn += blockSeconds;
-        const float vibFade = clamp01 ((timeSinceOn - 0.15f) / 0.45f);
-        vibPhase += 2.0f * pi * p.vibRate * blockSeconds;
+        float vibFade = clamp01 ((timeSinceOn - 0.15f) / 0.45f);
+        float vibRate = p.vibRate;
+        if (east.on)
+        {
+            // Yuri: the vibrato starts slow and shallow, then quickens.
+            vibFade = clamp01 ((timeSinceOn - 0.15f) / (0.45f + 1.2f * east.yuri));
+            vibRate *= 1.0f + east.yuri * (-0.5f + 0.75f * clamp01 ((timeSinceOn - 0.15f) / 1.8f));
+        }
+        vibPhase += 2.0f * pi * vibRate * blockSeconds;
         if (vibPhase > 2.0f * pi) vibPhase -= 2.0f * pi;
         vib = std::sin (vibPhase) * vibFade * p.vibDepth;
 
@@ -592,12 +759,31 @@ void WindVoice::render (float* out, int numSamples, const ControlFrame& c,
             // Blowing harder sharpens the pitch (most on jets), and a note
             // settles from a slight overshoot.
             onsetCents *= 1.0f - timeCoef (sr, 120.0f, numSamples);
-            const float coupling = 22.0f * c.weights[0] + 8.0f * c.weights[1] + 12.0f * c.weights[2];
-            extra = (onsetCents + coupling * (pressure - 0.6f)) * 0.01f;
+            float coupling = 22.0f * c.weights[0] + 8.0f * c.weights[1] + 12.0f * c.weights[2];
+            float onset = onsetCents;
+            if (east.on)
+            {
+                // A free reed sets its own pitch: breath hardly bends it.
+                coupling *= 1.0f - 0.85f * east.freeReed;
+                onset *= 1.0f - 0.7f * east.freeReed;
+            }
+            extra = (onset + coupling * (pressure - 0.6f)) * 0.01f;
         }
-        const float pitch = currentPitch + c.pitchBend * c.perf.bendRange + scoop + vib * 0.45f + drift + extra;
-        currentFreq = std::clamp (midiToHz (pitch), 16.0f, (float) (sr * 0.2));
-        breathTarget = clamp01 (breathTarget * (1.0f + 0.15f * vib));   // the breath pulses with the vibrato
+        if (! east.on)
+        {
+            const float pitch = currentPitch + c.pitchBend * c.perf.bendRange + scoop + vib * 0.45f + drift + extra;
+            currentFreq = std::clamp (midiToHz (pitch), 16.0f, (float) (sr * 0.2));
+            breathTarget = clamp01 (breathTarget * (1.0f + 0.15f * vib));   // the breath pulses with the vibrato
+        }
+        else
+        {
+            // Some of the vibrato is made with the breath, not the pitch; grace
+            // notes, slurs and traditional intonation move the pitch.
+            const float pitch = currentPitch + c.pitchBend * c.perf.bendRange + scoop + vib * 0.45f * (1.0f - 0.75f * east.breathVib)
+                              + drift * (1.0f - 0.6f * east.freeReed) + extra + ornament + slurOffset + 0.01f * east.tuneCents;
+            currentFreq = std::clamp (midiToHz (pitch), 16.0f, (float) (sr * 0.2));
+            breathTarget = clamp01 (breathTarget * (1.0f + 0.15f * (1.0f + 2.0f * east.breathVib) * vib));
+        }
     }
 
     // A new note starts from what this pitch needed last time.
@@ -612,7 +798,19 @@ void WindVoice::render (float* out, int numSamples, const ControlFrame& c,
         fresh = false;
     }
 
-    updateCoefficients (c);
+    if (east.on && east.halfHole > 1.0e-4f)
+    {
+        // A half-holed or cross-fingered note.
+        ControlFrame veiled = c;
+        const float h = east.halfHole;
+        veiled.inst.brightness = std::max (0.0f, c.inst.brightness - 0.22f * h);
+        veiled.inst.damping = std::min (1.0f, c.inst.damping + 0.25f * h);
+        veiled.inst.noise = std::min (1.0f, c.inst.noise + 0.3f * h);
+        veiled.inst.level = c.inst.level - 2.5f * h;
+        updateCoefficients (veiled);
+    }
+    else
+        updateCoefficients (c);
     for (auto& t : intonation)
         t.setTarget (currentFreq);
 
@@ -643,6 +841,8 @@ void WindVoice::render (float* out, int numSamples, const ControlFrame& c,
     const float wJet = modelWeight[jetModel] * jetNorm, wReed = modelWeight[reedModel] * reedNorm,
                 wLip = modelWeight[lipModel] * lipNorm;
     float peak = 0.0f;
+    const float followCoef = timeCoef (sr, 8.0f);
+    const float droneInc = (float) (east.droneHz / sr);
 
     for (int i = 0; i < numSamples; ++i)
     {
@@ -664,20 +864,57 @@ void WindVoice::render (float* out, int numSamples, const ControlFrame& c,
         if (wReed > 0.0f) { const float s = tickReed (blow * (0.42f + 0.38f * pressure)); intonation[reedModel].process (s); y += wReed * s; }
         if (wLip > 0.0f)  { const float s = tickLips (blow * (0.60f + 0.50f * pressure));  intonation[lipModel].process (s);  y += wLip * s; }
 
+        float airPulse = 1.0f;
+        if (east.on)
+        {
+            // Air that rushes past the edge with each swing of the jet.
+            airFollow += (std::abs (y) - airFollow) * followCoef;
+            const float phase = clamp01 (0.5f + 0.25f * y / (airFollow + 1.0e-6f));
+            airPulse = 1.0f - east.pulsedAir + east.pulsedAir * 2.0f * phase;
+        }
+
         // Membrane buzz: the high part of the tone drives a saturating
         // membrane whose rattle is heard in a bright band.
         if (buzzAmt > 0.001f)
         {
             const float h = buzzHP.process (y);
-            y += buzzAmt * 0.55f * buzzBP.process (std::tanh (h * 14.0f));
+            if (! east.on)
+                y += buzzAmt * 0.55f * buzzBP.process (std::tanh (h * 14.0f));
+            else
+            {
+                // The dimo is barely touched when played softly and rattles when pushed.
+                const float push = 1.0f + east.dimo * (1.6f * pressure - 0.6f);
+                y += buzzAmt * 0.55f * (1.0f + east.dimo * (pressure - 0.45f)) * buzzBP.process (std::tanh (h * 14.0f * push));
+            }
+        }
+
+        if (east.drone > 0.0f)
+        {
+            // A free-reed drone pipe: a steady tone rich in harmonics.
+            dronePhase += droneInc;
+            if (dronePhase >= 1.0f) dronePhase -= 1.0f;
+            const float th = 2.0f * pi * dronePhase, s1 = std::sin (th), c1 = std::cos (th);
+            float sk = s1, ck = c1, sum = 0.0f;
+            static constexpr float amp[] = { 1.0f, 0.55f, 0.42f, 0.28f, 0.18f, 0.11f };
+            for (float a : amp)
+            {
+                sum += a * sk;
+                const float sn = sk * c1 + ck * s1;
+                ck = ck * c1 - sk * s1;
+                sk = sn;
+            }
+            droneEnv += (envelope - droneEnv) * 0.002f;
+            y += east.drone * 0.06f * droneEnv * (0.7f + 0.3f * pressure) * sum;
         }
 
         y = body.process (y);
         if (enhanced)
             y = formLip.process (formReed2.process (formReed1.process (formJet.process (y))));
+        if (east.on)
+            y = formEast2.process (formEast1.process (y));
 
         // Air heard directly, mostly from jets.
-        y += airAmt * 0.09f * (envelope * pressure + 0.6f * chiffEnv * chiffAmt) * airBP.process (n);
+        y += airAmt * 0.09f * (envelope * pressure + 0.6f * chiffEnv * chiffAmt) * airBP.process (n) * airPulse;
 
         y = outDC.process (outLP.process (y));
 
@@ -729,7 +966,8 @@ void WindVoice::render (float* out, int numSamples, const ControlFrame& c,
     }
 
     // Remember what this note needed, once the pitch has settled.
-    if (gate && timeSinceOn > 0.12f && std::abs (currentPitch - targetPitch) < 0.05f)
+    if (gate && timeSinceOn > 0.12f && std::abs (currentPitch - targetPitch) < 0.05f
+        && (! east.on || std::abs (ornament) + std::abs (slurOffset) < 0.05f))
         for (size_t m = 0; m < (size_t) numModels; ++m)
             if (modelWeight[m] > 0.05f && intonation[m].hasLocked())
             {
@@ -1107,6 +1345,8 @@ void WindEngine::render (float* out, int numSamples) noexcept
         frame.bank = refBank;
         frame.refMix = refMix;
         frame.slotWeight = { 1.0f - morph, morph };
+        if (perf.eastern)
+            frame.tradition = { slotOn[0] ? tradition[0] : nullptr, slotOn[1] ? tradition[1] : nullptr };
 
         for (auto& v : voices)
             v.render (out + start, n, frame, tuning);

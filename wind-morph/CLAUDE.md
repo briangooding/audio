@@ -11,8 +11,13 @@ format, saved-state type or sound):
   Adds instrument on/off, reference recordings and the realism upgrades. Its extras are behind
   `#if WM_VARIANT >= 1` and `PerformanceParams::enhanced`; with them off the engine's
   output was checked to be bit-identical to version 1 when this was added (keep it that way).
+- **Wind Morph 3** (`WM_VARIANT 2`): `Wind Morph 3`, `Wmp3`, `com.windmorph.plugin3`, state type `WindMorph3`.
+  Adds Eastern playing (`wm::Tradition` per Eastern instrument, in `Instruments.cpp`; parameters
+  `tradition`, `tuning`, `tonic`, `drone`). Behind `#if WM_VARIANT >= 2` and `PerformanceParams::eastern`;
+  the Wind Morph 2 build's output was checked to be bit-identical to before (keep it that way), and western instruments are bit-identical with it on
+  (both tested; ornament randomness uses its own RNG so the sound's noise sequence never changes).
 
-The next change is **Wind Morph 3** (`WM_VARIANT 2`, `Wmp3`, `com.windmorph.plugin3`, state type `WindMorph3`).
+The next change is **Wind Morph 4** (`WM_VARIANT 3`, `Wmp4`, `com.windmorph.plugin4`, state type `WindMorph4`).
 
 To add variant N:
 - Give it its own product name ("Wind Morph N"), plugin code (`WmpN`), bundle ID

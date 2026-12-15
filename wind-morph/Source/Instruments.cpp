@@ -131,4 +131,103 @@ const std::vector<FactoryPatch>& factoryPatches()
     return patches;
 }
 
+//==============================================================================
+namespace
+{
+    constexpr uint16_t scaleOf (std::initializer_list<int> degrees)
+    {
+        uint16_t m = 0;
+        for (int d : degrees)
+            m = (uint16_t) (m | (1u << d));
+        return m;
+    }
+
+    // Natural (open-fingered) scales, as degrees above the tonic.
+    constexpr uint16_t majorScale      = scaleOf ({ 0, 2, 4, 5, 7, 9, 11 });
+    constexpr uint16_t shakuhachiScale = scaleOf ({ 0, 3, 5, 7, 10 });          // ro tsu re chi ri
+    constexpr uint16_t neyScale        = scaleOf ({ 0, 2, 4, 5, 7, 9, 10, 11 });
+    constexpr uint16_t minorScale      = scaleOf ({ 0, 2, 3, 5, 7, 8, 10 });
+    constexpr uint16_t dorianScale     = scaleOf ({ 0, 2, 3, 5, 7, 9, 10 });
+    constexpr uint16_t everyNote       = 0xFFF;
+
+    // Traditional intonation: cents from equal temperament for each degree
+    // above the tonic. Approximations of each tradition, not one exact system.
+    using Cents = std::array<float, 12>;
+    //                                     0     1     2     3     4     5     6     7     8     9    10    11
+    // Pentatonic degrees by pure fifths (san fen sun yi), fa a little sharp and ti a little flat.
+    const Cents chinese    {   0.0f,  0.0f,  4.0f,  0.0f,  8.0f, 15.0f,  0.0f,  2.0f,  0.0f,  6.0f,  0.0f, -15.0f };
+    // Hindustani just intonation (shruti ratios).
+    const Cents hindustani {   0.0f, 12.0f,  4.0f, 16.0f,-14.0f, -2.0f,-10.0f,  2.0f, 14.0f,-16.0f, 18.0f, -12.0f };
+    // Makam Rast: the third and seventh between major and minor.
+    const Cents makam      {   0.0f,  0.0f,  4.0f,  0.0f,-30.0f, -2.0f,  0.0f,  2.0f,  0.0f,  6.0f,  0.0f, -30.0f };
+    // Armenian folk modes: softly neutral third and seventh.
+    const Cents armenian   {   0.0f,  0.0f,  4.0f,  0.0f,-20.0f, -2.0f,  0.0f,  2.0f,  0.0f,  6.0f,  0.0f, -20.0f };
+    // Japanese: pure-fifth open notes; meri (shaded) notes sit low.
+    const Cents japanese   {   0.0f,-10.0f,  4.0f, -6.0f, -8.0f, -2.0f,-10.0f,  2.0f,-10.0f,  6.0f, -4.0f,   0.0f };
+    // Gagaku: Pythagorean.
+    const Cents gagaku     {   0.0f,-10.0f,  4.0f, -6.0f,  8.0f, -2.0f,-10.0f,  2.0f, -8.0f,  6.0f, -4.0f,  10.0f };
+
+    struct Entry { const char* name; Tradition t; };
+
+    Tradition make (int tonic, uint16_t open, const Cents& cents, float halfHole,
+                    float f1Hz, float f1Db, float f1Q, float f2Hz, float f2Db, float f2Q,
+                    float grace, float graceMs, float slurDip, float meend, float yuri, float breathVib,
+                    float pulsedAir, float freeReed, float dimo, float drone = 0.0f, int droneNote = 60)
+    {
+        Tradition t;
+        t.tonic = tonic; t.openNotes = open; t.cents = cents; t.halfHole = halfHole;
+        t.f1Hz = f1Hz; t.f1Db = f1Db; t.f1Q = f1Q; t.f2Hz = f2Hz; t.f2Db = f2Db; t.f2Q = f2Q;
+        t.grace = grace; t.graceMs = graceMs; t.slurDip = slurDip; t.meend = meend; t.yuri = yuri; t.breathVib = breathVib;
+        t.pulsedAir = pulsedAir; t.freeReed = freeReed; t.dimo = dimo; t.drone = drone; t.droneNote = droneNote;
+        return t;
+    }
+
+    constexpr int C = 0, D = 2, E = 4, F = 5, G = 7, A = 9;
+}
+
+const Tradition* findTradition (const std::string& name)
+{
+    //                                tonic open             tuning      half   body 1             body 2              grace  ms   slur  meend yuri  bvib  air   free  dimo  drone
+    static const std::vector<Entry> table {
+        { "Dizi",       make (C, majorScale,      chinese,    0.35f,  2700, 2.5f, 1.4f,  4800,  2.0f, 2.0f,  0.45f, 55, 0.0f, 0.0f, 0.0f, 0.2f, 0.3f, 0.0f, 1.0f) },
+        { "Xiao",       make (C, majorScale,      chinese,    0.45f,   650, 2.0f, 1.2f,  2600, -3.0f, 1.0f,  0.20f, 80, 0.0f, 0.2f, 0.3f, 0.4f, 0.7f, 0.0f, 0.0f) },
+        { "Shakuhachi", make (D, shakuhachiScale, japanese,   0.80f,  1000, 2.0f, 1.3f,  3300,  2.5f, 1.8f,  0.00f, 60, 0.2f, 0.2f, 1.0f, 0.3f, 1.0f, 0.0f, 0.0f) },
+        { "Bansuri",    make (D, majorScale,      hindustani, 0.40f,   900, 2.0f, 1.3f,  2400,  1.5f, 1.6f,  0.45f, 70, 0.0f, 0.7f, 0.1f, 0.3f, 0.5f, 0.0f, 0.0f) },
+        { "Ney",        make (G, neyScale,        makam,      0.40f,   700, 1.5f, 1.2f,  2200, -2.0f, 1.2f,  0.30f, 60, 0.0f, 0.3f, 0.2f, 0.6f, 1.0f, 0.0f, 0.0f) },
+        { "Duduk",      make (A, minorScale,      armenian,   0.30f,   520, 4.0f, 1.0f,  2400, -4.0f, 1.0f,  0.50f, 70, 0.0f, 0.3f, 0.0f, 0.25f,0.0f, 0.0f, 0.0f) },
+        { "Hulusi",     make (F, majorScale,      chinese,    0.15f,  1000, 2.0f, 1.5f,  3000, -2.0f, 1.2f,  0.35f, 50, 0.0f, 0.0f, 0.0f, 0.2f, 0.0f, 1.0f, 0.0f, 1.0f, 65) },
+        { "Bawu",       make (F, majorScale,      chinese,    0.20f,  1100, 2.5f, 1.5f,  2800,  1.0f, 1.8f,  0.45f, 45, 0.0f, 0.1f, 0.0f, 0.3f, 0.0f, 1.0f, 0.0f) },
+        { "Sheng",      make (D, everyNote,       chinese,    0.00f,  1400, 2.0f, 1.6f,  3500,  2.0f, 2.0f,  0.00f, 60, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f) },
+        { "Suona",      make (F, majorScale,      chinese,    0.25f,  1600, 4.0f, 1.3f,  3300,  4.0f, 1.6f,  0.50f, 45, 0.35f,0.2f, 0.0f, 0.3f, 0.0f, 0.0f, 0.0f) },
+        { "Shehnai",    make (G, majorScale,      hindustani, 0.30f,  1200, 4.5f, 2.8f,  2700,  3.0f, 2.4f,  0.45f, 60, 0.0f, 0.7f, 0.0f, 0.2f, 0.0f, 0.0f, 0.0f) },
+        { "Hichiriki",  make (E, dorianScale,     gagaku,     0.30f,  1300, 3.5f, 2.2f,  2900,  3.5f, 2.4f,  0.00f, 60, 1.0f, 0.0f, 0.0f, 0.2f, 0.0f, 0.0f, 0.0f) },
+    };
+    for (const auto& e : table)
+        if (name == e.name)
+            return &e.t;
+    return nullptr;
+}
+
+const char* traditionNotes (const std::string& name)
+{
+    static const std::vector<std::pair<const char*, const char*>> notes {
+        { "Dizi",       "key of C; dimo buzz grows when pushed; die yin grace notes; Chinese intonation" },
+        { "Xiao",       "key of C; soft half-holed notes; air pulses with the tone; slow, gentle vibrato" },
+        { "Shakuhachi", "ro D: D F G A C open, other notes meri (shaded, dark); yuri vibrato quickens; Japanese intonation" },
+        { "Bansuri",    "Sa D; kan grace notes; meend (slow slides) between notes; just intonation" },
+        { "Ney",        "rast on G; breath vibrato; air pulses with the tone; makam intonation (neutral 3rd and 7th)" },
+        { "Duduk",      "A minor; grace notes from above; soft half-holed notes; dark, wide reed; Armenian intonation" },
+        { "Hulusi",     "key of F; free reed (steady pitch); drone pipe on F; grace notes" },
+        { "Bawu",       "key of F; free reed (steady pitch); quick grace notes" },
+        { "Sheng",      "free reeds (steady pitch), every note open; bright pipes" },
+        { "Suona",      "key of F; blaring bell; grace notes and swooping slurs" },
+        { "Shehnai",    "Sa G; nasal double reed; kan grace notes; meend; just intonation" },
+        { "Hichiriki",  "E; enbai: slurs swing below the note and rise into it; loud reed; gagaku intonation" },
+    };
+    for (const auto& [n, text] : notes)
+        if (name == n)
+            return text;
+    return "";
+}
+
 } // namespace wm

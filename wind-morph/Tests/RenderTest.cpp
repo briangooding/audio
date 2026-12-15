@@ -74,9 +74,29 @@ namespace
     }
 
     //==========================================================================
-    void testInstruments()
+    /** The engine as a version plays it: plain, with Wind Morph 2's realism, or with Wind Morph 3's Eastern playing. */
+    wm::PerformanceParams perfFor (int version)
     {
-        std::cout << "Instruments: pitch and level across each range (48 kHz)" << std::endl;
+        wm::PerformanceParams perf;
+        perf.enhanced = version >= 2;
+        perf.eastern = version >= 3;
+        perf.drone = 0.0f;   // a drone would confuse the pitch measurements
+        return perf;
+    }
+
+    void setUp (wm::WindEngine& e, const wm::InstrumentDef& a, const wm::InstrumentDef& b, const wm::PerformanceParams& perf,
+                const wm::InstrumentParams* pa = nullptr, const wm::InstrumentParams* pb = nullptr)
+    {
+        e.setInstruments (pa != nullptr ? *pa : a.params, pb != nullptr ? *pb : b.params);
+        e.setPerformance (perf);
+        e.setTraditions (wm::findTradition (a.name), wm::findTradition (b.name));
+    }
+
+    void testInstruments (int version = 1)
+    {
+        std::cout << "Instruments: pitch and level across each range (48 kHz)"
+                  << (version >= 3 ? ", with Eastern playing" : "") << std::endl;
+        const auto perf = perfFor (version);
         const double sr = 48000.0;
         int notes = 0, bad = 0;
 
@@ -93,7 +113,10 @@ namespace
                 p.scoop = 0.0f;
                 wm::WindEngine e;
                 e.prepare (sr);
-                e.setInstruments (p, p);
+                if (version > 1)
+                    setUp (e, def, def, perf, &p, &p);
+                else
+                    e.setInstruments (p, p);
                 e.reset();
                 e.noteOn (n, 0.8f);
                 std::vector<float> out ((size_t) (sr * 0.9));
@@ -124,9 +147,11 @@ namespace
         check (bad * 100 <= notes * 2, "at least 98% of " + juce::String (notes) + " notes in tune (" + juce::String (bad) + " off)");
     }
 
-    void testMorphs()
+    void testMorphs (int version = 1)
     {
-        std::cout << "Morphing: a held note while the morph sweeps A to B and back" << std::endl;
+        std::cout << "Morphing: a held note while the morph sweeps A to B and back"
+                  << (version >= 3 ? ", with Eastern playing" : "") << std::endl;
+        const auto perf = perfFor (version);
         const double sr = 48000.0;
 
         for (const auto& fp : wm::factoryPatches())
@@ -141,7 +166,10 @@ namespace
 
             wm::WindEngine e;
             e.prepare (sr);
-            e.setInstruments (a.params, b.params);
+            if (version > 1)
+                setUp (e, a, b, perf);
+            else
+                e.setInstruments (a.params, b.params);
             e.setMorph (0.0f);
             e.reset();
             e.noteOn (note, 0.8f);
@@ -465,6 +493,276 @@ namespace
     }
 #endif
 
+
+#if WM_VARIANT >= 2
+    //==========================================================================
+    /** Renders one instrument through the engine; `script` is called before each 32-sample block. */
+    std::vector<float> renderEngine (const wm::InstrumentDef& def, const wm::PerformanceParams& perf, double seconds,
+                                     const std::function<void (double, wm::WindEngine&)>& script, wm::InstrumentParams* override = nullptr)
+    {
+        const double sr = 48000.0;
+        wm::WindEngine e;
+        e.prepare (sr);
+        setUp (e, def, def, perf, override, override);
+        e.reset();
+        std::vector<float> out ((size_t) (sr * seconds));
+        for (size_t s = 0; s < out.size(); s += 32)
+        {
+            script ((double) s / sr, e);
+            e.render (out.data() + s, (int) juce::jmin<size_t> (32, out.size() - s));
+        }
+        return out;
+    }
+
+    const wm::InstrumentDef& instrument (const char* name) { return wm::instrumentLibrary()[(size_t) wm::findInstrument (name)]; }
+
+    /** Average harmonic number of the tone (spectral centroid in units of the fundamental). */
+    double harmonicCentroid (const std::vector<float>& x, int start, int len, double sr, double f0)
+    {
+        double e = 0.0, d = 0.0;
+        for (int i = start; i < start + len; ++i)
+        {
+            e += (double) x[(size_t) i] * x[(size_t) i];
+            const double v = x[(size_t) i] - x[(size_t) i - 1];
+            d += v * v;
+        }
+        const double w = 2.0 * std::asin (0.5 * std::sqrt (d / juce::jmax (e, 1e-12)));   // rms frequency, radians per sample
+        return w * sr / (2.0 * juce::MathConstants<double>::pi * f0);
+    }
+
+    /** Magnitude of one frequency (Goertzel), normalised to the length. */
+    double toneAt (const std::vector<float>& x, int start, int len, double sr, double hz)
+    {
+        const double k = 2.0 * std::cos (2.0 * juce::MathConstants<double>::pi * hz / sr);
+        double s1 = 0.0, s2 = 0.0;
+        for (int i = start; i < start + len; ++i)
+        {
+            const double s0 = x[(size_t) i] + k * s1 - s2;
+            s2 = s1; s1 = s0;
+        }
+        return std::sqrt (juce::jmax (0.0, s1 * s1 + s2 * s2 - k * s1 * s2)) * 2.0 / len;
+    }
+
+    void testVersion3()
+    {
+        std::cout << "Wind Morph 3: Eastern playing" << std::endl;
+        const double sr = 48000.0;
+        auto east = perfFor (3);
+        auto plain = perfFor (2);
+
+        // Western instruments sound exactly as in Wind Morph 2.
+        {
+            bool same = true;
+            for (const char* name : { "Flute", "Clarinet", "Trumpet", "Alto Sax" })
+            {
+                const auto& def = instrument (name);
+                const int n = (def.lowNote + def.highNote) / 2;
+                auto phrase = [n] (double t, wm::WindEngine& e)
+                {
+                    if (t == 0.0) e.noteOn (n, 0.8f);
+                    if (std::abs (t - 0.5) < 0.0003) e.noteOn (n + 2, 0.8f);
+                    if (std::abs (t - 1.0) < 0.0003) e.noteOff (n + 2);
+                };
+                const auto a = renderEngine (def, plain, 1.4, phrase), b = renderEngine (def, east, 1.4, phrase);
+                same = same && a == b;
+            }
+            check (same, "western instruments are bit-identical to Wind Morph 2 with Eastern playing on");
+        }
+
+        // Half-holed notes: the shakuhachi's meri notes are darker and softer than its open ones.
+        {
+            const auto& shaku = instrument ("Shakuhachi");
+            auto p = shaku.params;
+            p.vibDepth = 0.0f; p.scoop = 0.0f;
+            auto hold = [] (int note) { return [note] (double t, wm::WindEngine& e) { if (t == 0.0) e.noteOn (note, 0.8f); }; };
+            auto veiled = east, open = east;
+            veiled.tradition = 1.0f; open.tradition = 0.0f;
+            const int meri = 63;   // D#4: a meri note on a D shakuhachi
+            const auto a = renderEngine (shaku, open, 1.0, hold (meri), &p), b = renderEngine (shaku, veiled, 1.0, hold (meri), &p);
+            const double ca = harmonicCentroid (a, (int) (sr * 0.5), (int) (sr * 0.4), sr, midiHz (meri));
+            const double cb = harmonicCentroid (b, (int) (sr * 0.5), (int) (sr * 0.4), sr, midiHz (meri));
+            const double la = rmsOf (a, (int) (sr * 0.5), (int) (sr * 0.4)), lb = rmsOf (b, (int) (sr * 0.5), (int) (sr * 0.4));
+            const auto c = renderEngine (shaku, open, 1.0, hold (62), &p), d = renderEngine (shaku, veiled, 1.0, hold (62), &p);
+            const double same = std::abs (rmsOf (c, (int) (sr * 0.5), (int) (sr * 0.4)) / rmsOf (d, (int) (sr * 0.5), (int) (sr * 0.4)) - 1.0);
+            std::cout << "        shakuhachi D#4 brightness " << juce::String (ca, 2) << " -> " << juce::String (cb, 2)
+                      << " harmonics, level " << juce::String (20.0 * std::log10 (lb / la), 1) << " dB; open D4 level change "
+                      << juce::String (same * 100.0, 1) << "%" << std::endl;
+            check (cb < ca * 0.95 && lb < la, "a half-holed (meri) note is darker and softer");
+            check (same < 0.02, "an open note is not veiled");
+            const double cents = 1200.0 * std::log2 (detectPitch (b, (int) (sr * 0.6), sr, midiHz (meri)) / midiHz (meri));
+            check (std::abs (cents) < 12.0, "a half-holed note stays in tune (" + juce::String (cents, 1) + " cents)");
+        }
+
+        // Traditional intonation: the ney's B over a G tonic is a neutral third, about 30 cents low.
+        {
+            const auto& ney = instrument ("Ney");
+            auto p = ney.params;
+            p.vibDepth = 0.0f; p.scoop = 0.0f;
+            auto trad = east;
+            trad.traditionalTuning = true;
+            auto hold = [] (double t, wm::WindEngine& e) { if (t == 0.0) e.noteOn (71, 0.8f); };
+            const auto a = renderEngine (ney, east, 1.0, hold, &p), b = renderEngine (ney, trad, 1.0, hold, &p);
+            const double ce = 1200.0 * std::log2 (detectPitch (a, (int) (sr * 0.6), sr, midiHz (71)) / midiHz (71));
+            const double ct = 1200.0 * std::log2 (detectPitch (b, (int) (sr * 0.6), sr, midiHz (71)) / midiHz (71));
+            std::cout << "        ney B4: equal " << juce::String (ce, 1) << " cents, traditional " << juce::String (ct, 1) << " cents" << std::endl;
+            check (std::abs (ce) < 10.0 && std::abs (ct + 30.0) < 10.0, "traditional tuning plays the ney's neutral third, equal tuning doesn't");
+
+            auto onC = trad;
+            onC.tonic = 7;   // the same tonic chosen explicitly: no change
+            const auto c = renderEngine (ney, onC, 1.0, hold, &p);
+            check (c == b, "choosing the instrument's own key as the tonic changes nothing");
+        }
+
+        // Grace notes: the duduk flicks up to the next note before landing.
+        {
+            const auto& duduk = instrument ("Duduk");
+            auto full = east;
+            full.tradition = 1.0f;
+            int graced = 0, landed = 0;
+            const int tries = 12;
+            for (int k = 0; k < tries; ++k)
+            {
+                wm::WindEngine e;
+                e.prepare (sr);
+                setUp (e, duduk, duduk, full);
+                std::vector<float> buf (32);
+                for (int skip = 0; skip < k; ++skip)   // a different draw each time
+                {
+                    e.noteOn (60, 0.8f);
+                    e.render (buf.data(), 32);
+                    e.noteOff (60);
+                    for (int i = 0; i < 300; ++i) e.render (buf.data(), 32);
+                }
+                e.noteOn (64, 0.8f);
+                float highest = 0.0f;
+                for (int i = 0; i < (int) (sr * 0.5 / 32); ++i)
+                {
+                    e.render (buf.data(), 32);
+                    if (i < (int) (sr * 0.03 / 32)) highest = juce::jmax (highest, e.getVoice (0).getCurrentFrequency());
+                }
+                graced += highest > (float) midiHz (64) * 1.025f ? 1 : 0;   // at least most of a semitone up
+                landed += std::abs (12.0 * std::log2 (e.getVoice (0).getCurrentFrequency() / midiHz (64))) < 0.5 ? 1 : 0;
+            }
+            std::cout << "        duduk: " << graced << " of " << tries << " notes had a grace note" << std::endl;
+            check (graced >= 2 && graced <= tries - 2, "some, not all, duduk notes start with a grace note");
+            check (landed == tries, "every graced note lands on its own pitch");
+
+            auto none = east;
+            none.tradition = 0.0f;
+            wm::WindEngine e;
+            e.prepare (sr);
+            setUp (e, duduk, duduk, none);
+            std::vector<float> buf (32);
+            bool clean = true;
+            for (int k = 0; k < 8; ++k)
+            {
+                e.noteOn (64, 0.8f);
+                for (int i = 0; i < 40; ++i) { e.render (buf.data(), 32); clean = clean && e.getVoice (0).getCurrentFrequency() < midiHz (64) * 1.025; }
+                e.noteOff (64);
+                for (int i = 0; i < 300; ++i) e.render (buf.data(), 32);
+            }
+            check (clean, "Tradition 0% plays no grace notes");
+        }
+
+        // Enbai: a hichiriki slur swings below the note it goes to.
+        {
+            const auto& hichi = instrument ("Hichiriki");
+            auto lowest = [&] (float tradition)
+            {
+                auto perf = east;
+                perf.tradition = tradition;
+                wm::WindEngine e;
+                e.prepare (sr);
+                setUp (e, hichi, hichi, perf);
+                std::vector<float> buf (32);
+                e.noteOn (71, 0.8f);
+                for (int i = 0; i < 400; ++i) e.render (buf.data(), 32);
+                e.noteOn (69, 0.8f);   // legato, down a tone
+                float low = 1e9f;
+                for (int i = 0; i < 2400; ++i) { e.render (buf.data(), 32); low = juce::jmin (low, e.getVoice (0).getCurrentFrequency()); }
+                const float end = e.getVoice (0).getCurrentFrequency();
+                return std::make_pair (12.0 * std::log2 (low / midiHz (69)), 12.0 * std::log2 (end / midiHz (69)));
+            };
+            const auto with = lowest (1.0f), without = lowest (0.0f);
+            std::cout << "        hichiriki slur B4 to A4 dips to " << juce::String (with.first, 2) << " semitones (plain "
+                      << juce::String (without.first, 2) << ")" << std::endl;
+            check (with.first < -0.4 && without.first > -0.15 && std::abs (with.second) < 0.1, "a hichiriki slur swings in from below and settles (enbai)");
+        }
+
+        // Free reeds hold their pitch when blown harder.
+        {
+            const auto& hulusi = instrument ("Hulusi");
+            auto bend = [&] (const wm::PerformanceParams& perf)
+            {
+                std::array<float, 2> hz {};
+                for (int k = 0; k < 2; ++k)
+                {
+                    wm::WindEngine e;
+                    e.prepare (sr);
+                    setUp (e, hulusi, hulusi, perf);
+                    std::vector<float> buf (32);
+                    e.noteOn (67, k == 0 ? 0.2f : 1.0f);
+                    for (int i = 0; i < 900; ++i) e.render (buf.data(), 32);
+                    hz[(size_t) k] = e.getVoice (0).getCurrentFrequency();
+                }
+                return 1200.0 * std::log2 (hz[1] / hz[0]);
+            };
+            const double reed = bend (plain), free = bend (east);
+            std::cout << "        hulusi soft to loud: " << juce::String (reed, 1) << " cents as a beating reed, "
+                      << juce::String (free, 1) << " as a free reed" << std::endl;
+            check (std::abs (free) < 0.3 * std::abs (reed), "a free reed's pitch barely moves with the breath");
+        }
+
+        // The hulusi's drone pipe sounds its key note under the melody.
+        {
+            const auto& hulusi = instrument ("Hulusi");
+            auto withDrone = east;
+            withDrone.drone = 1.0f;
+            auto hold = [] (double t, wm::WindEngine& e) { if (t == 0.0) e.noteOn (72, 0.8f); };
+            const auto a = renderEngine (hulusi, east, 1.2, hold), b = renderEngine (hulusi, withDrone, 1.2, hold);
+            const int at = (int) (sr * 0.7), len = (int) (sr * 0.4);
+            const double fa = toneAt (a, at, len, sr, midiHz (65)), fb = toneAt (b, at, len, sr, midiHz (65));
+            const double la = rmsOf (a, at, len), lb = rmsOf (b, at, len);
+            std::cout << "        hulusi C5: F4 drone " << juce::String (fa, 4) << " -> " << juce::String (fb, 4) << ", level "
+                      << juce::String (20.0 * std::log10 (lb / la), 1) << " dB" << std::endl;
+            check (fb > 5.0 * fa + 0.005 && lb < la * 1.6, "the drone sounds the key note, below the melody's level");
+
+            auto tonicD = withDrone;
+            tonicD.tonic = 2;
+            const auto c = renderEngine (hulusi, tonicD, 1.2, hold);
+            check (toneAt (c, at, len, sr, midiHz (62)) > 5.0 * toneAt (a, at, len, sr, midiHz (62)) + 0.005, "the drone follows the chosen tonic");
+        }
+
+        // Through the plugin: the new controls exist and a Wind Morph 2 patch loads.
+        {
+            WindMorphProcessor proc;
+            proc.setRateAndBufferSizeDetails (sr, 256);
+            proc.prepareToPlay (sr, 256);
+            check (proc.apvts.getParameter ("tradition") != nullptr && proc.apvts.getParameter ("tuning") != nullptr
+                   && proc.apvts.getParameter ("tonic") != nullptr && proc.apvts.getParameter ("drone") != nullptr,
+                   "Tradition, Tuning, Tonic and Drone are parameters");
+            proc.loadFactoryPatch (6);   // Hulusi
+            check (proc.getTradition (0) == wm::findTradition ("Hulusi") && proc.getTradition (1) == wm::findTradition ("Bawu"),
+                   "loading a patch picks up both instruments' traditions");
+            proc.loadInstrument (1, wm::findInstrument ("Clarinet"));
+            check (proc.getTradition (1) == nullptr, "a western instrument has no tradition");
+
+            const auto old = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("v2-patch.wmpatch");
+            old.replaceWithText ("<WindMorphPatch version=\"1\" instrumentA=\"Duduk\" instrumentB=\"Clarinet\"><PARAM id=\"a_on\" value=\"1\"/></WindMorphPatch>");
+            check (proc.loadPatch (old) && proc.getTradition (0) == wm::findTradition ("Duduk"), "a Wind Morph 2 patch loads, with the duduk's tradition");
+            old.deleteFile();
+
+            proc.apvts.getParameter ("tuning")->setValueNotifyingHost (1.0f);
+            juce::MemoryBlock state;
+            proc.getStateInformation (state);
+            WindMorphProcessor other;
+            other.setStateInformation (state.getData(), (int) state.getSize());
+            check (other.apvts.getRawParameterValue ("tuning")->load() > 0.5f && other.getTradition (0) == wm::findTradition ("Duduk"),
+                   "project state restores the tuning and the traditions");
+        }
+    }
+#endif
+
     void testEditor (const juce::File& outDir)
     {
         std::cout << "Editor" << std::endl;
@@ -513,6 +811,11 @@ int main (int argc, char* argv[])
     testPatchesAndState();
 #if WM_VARIANT >= 1
     testVersion2();
+#endif
+#if WM_VARIANT >= 2
+    testInstruments (3);
+    testMorphs (3);
+    testVersion3();
 #endif
     testEditor (outDir);
 

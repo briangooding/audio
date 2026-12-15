@@ -108,7 +108,7 @@ public:
     bool isInterestedInFileDrag (const juce::StringArray&) override;
     void filesDropped (const juce::StringArray&, int, int) override;
 
-    static constexpr int baseWidth = 1180, baseHeight = WM_VARIANT >= 1 ? 886 : 790;
+    static constexpr int baseWidth = 1180, baseHeight = WM_VARIANT >= 2 ? 978 : WM_VARIANT >= 1 ? 886 : 790;
 
     /** For tests: switch skins without the button. */
     void setDarkMode (bool);

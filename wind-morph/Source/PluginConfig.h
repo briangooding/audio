@@ -10,14 +10,22 @@
                      its own; reference recordings of real instruments played
                      alongside or instead of the model, with an on/off and a
                      blend for each; more realistic breath, pitch and body.
+    2  Wind Morph 3  adds Eastern playing: each Eastern instrument's natural
+                     scale (half-holed notes veiled), its ornaments (grace
+                     notes, enbai, meend, yuri), its own body resonances,
+                     free-reed pitch, the dizi's breath-driven dimo, the
+                     hulusi's drone, and optional traditional intonation.
 */
 #ifndef WM_VARIANT
- #define WM_VARIANT 1
+ #define WM_VARIANT 2
 #endif
 
 namespace PluginConfig
 {
-#if WM_VARIANT >= 1
+#if WM_VARIANT >= 2
+    constexpr const char* displayName = "Wind Morph 3";
+    constexpr const char* stateType = "WindMorph3";
+#elif WM_VARIANT >= 1
     constexpr const char* displayName = "Wind Morph 2";
     constexpr const char* stateType = "WindMorph2";
 #else

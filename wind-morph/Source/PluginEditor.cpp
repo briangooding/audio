@@ -441,6 +441,14 @@ public:
           reverbMix (processor.apvts, "reverbMix", "Reverb", "Reverb: how much room is heard around the instrument."),
           reverbSize (processor.apvts, "reverbSize", "Room", "Room: the size of the room."),
           gain (processor.apvts, "gain", "Gain", "Gain: overall output level."),
+#if WM_VARIANT >= 2
+          tradition (processor.apvts, "tradition", "Tradition",
+                     "Tradition: how much of each Eastern instrument's traditional playing you hear: its grace notes, slurs (enbai, meend), "
+                     "the shakuhachi's quickening yuri vibrato, breath vibrato, and the veiled sound of half-holed notes outside its natural scale. "
+                     "0% plays the instrument plainly. Western instruments are not affected."),
+          drone (processor.apvts, "drone", "Drone",
+                 "Drone: level of the hulusi's drone pipe, which sounds the key note for as long as you play (Mono mode)."),
+#endif
           keyboard (processor.keyboardState, juce::MidiKeyboardComponent::horizontalKeyboard)
     {
         // Header.
@@ -549,6 +557,37 @@ public:
         for (auto* k : { &wheel, &glide, &velocity, &bend, &reverbMix, &reverbSize, &gain })
             addAndMakeVisible (*k);
 
+#if WM_VARIANT >= 2
+        // Eastern playing.
+        tuningLabel.setText ("Tuning", juce::dontSendNotification);
+        tonicLabel.setText ("Tonic", juce::dontSendNotification);
+        for (auto* l : { &tuningLabel, &tonicLabel })
+        {
+            styleCaption (*l, 13.0f, true);
+            l->setJustificationType (juce::Justification::centred);
+            addAndMakeVisible (*l);
+        }
+        tuning.addItemList ({ "Equal", "Traditional" }, 1);
+        tuning.setTooltip ("Tuning: Equal plays every note in equal temperament, in tune with other instruments. Traditional bends each "
+                           "scale degree of an Eastern instrument to its tradition's intonation: Chinese pure fifths, Hindustani just "
+                           "intonation, the ney's makam (neutral 3rd and 7th), Armenian and Japanese tunings. Measured from the Tonic.");
+        tonic.addItemList ({ "Instrument's key", "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" }, 1);
+        tonic.setTooltip ("Tonic: the home note of the music. It decides which notes are open (natural) fingerings and which are "
+                          "half-holed, where traditional intonation is measured from, and the drone's pitch. Instrument's key uses each "
+                          "instrument's own (shakuhachi D, duduk A, ...).");
+        addAndMakeVisible (tuning);
+        addAndMakeVisible (tonic);
+        tuningAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment> (processor.apvts, "tuning", tuning);
+        tonicAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment> (processor.apvts, "tonic", tonic);
+        addAndMakeVisible (tradition);
+        addAndMakeVisible (drone);
+
+        styleCaption (traditionInfo, 12.5f, false);
+        traditionInfo.setJustificationType (juce::Justification::topLeft);
+        traditionInfo.setMinimumHorizontalScale (1.0f);
+        addAndMakeVisible (traditionInfo);
+#endif
+
         keyboard.setAvailableRange (36, 96);
         keyboard.setOctaveForMiddleC (4);   // same note names as the instrument ranges
         keyboard.setScrollButtonsVisible (false);
@@ -568,6 +607,10 @@ public:
         for (auto* l : { &title, &subtitle, &morphReadout, &morphLabelA, &morphLabelB, &playModeLabel, &breathLabel, &status,
                          &instrumentInfo[0], &instrumentInfo[1], &instrumentFacts[0], &instrumentFacts[1] })
             l->setColour (juce::Label::textColourId, th.text);
+#if WM_VARIANT >= 2
+        for (auto* l : { &tuningLabel, &tonicLabel, &traditionInfo })
+            l->setColour (juce::Label::textColourId, th.text);
+#endif
         title.setColour (juce::Label::textColourId, editor.processor.isDarkMode() ? th.accent : juce::Colours::black);
         subtitle.setColour (juce::Label::textColourId, editor.processor.isDarkMode() ? th.text : juce::Colours::black);
         scope.setTheme (th);
@@ -617,6 +660,19 @@ public:
         slotB.refreshState();
         morph.setEnabled (processor.isSlotOn (0) && processor.isSlotOn (1));
         morph.setAlpha (morph.isEnabled() ? 1.0f : 0.4f);
+#endif
+#if WM_VARIANT >= 2
+        {
+            juce::String info;
+            for (int s = 0; s < 2; ++s)
+            {
+                const auto name = processor.getSlotName (s);
+                const juce::String notes (wm::traditionNotes (name.toStdString()));
+                info << (s == 0 ? "A  " : "B  ") << name << ": "
+                     << (notes.isNotEmpty() ? notes : juce::String ("western instrument, played as in Wind Morph 2")) << "\n";
+            }
+            traditionInfo.setText (info.trimEnd(), juce::dontSendNotification);
+        }
 #endif
         updateMorphReadout();
     }
@@ -691,6 +747,11 @@ public:
         g.setColour (theme.text);
         g.setFont (uiFont (13.0f, true));
         g.drawText ("PERFORMANCE", perfArea.getX() + 16, perfArea.getY() + 8, 200, 16, juce::Justification::centredLeft);
+#if WM_VARIANT >= 2
+        g.drawText ("EASTERN PLAYING", perfArea.getX() + 16, perfArea.getY() + 104, 200, 16, juce::Justification::centredLeft);
+        g.setColour (theme.panelEdge);
+        g.drawHorizontalLine (perfArea.getY() + 96, (float) perfArea.getX() + 12.0f, (float) perfArea.getRight() - 12.0f);
+#endif
     }
 
     void resized() override
@@ -726,12 +787,13 @@ public:
 
         // Instrument panels.
         const int panelW = (baseWidth - 48) / 2;
-        constexpr int extra = baseHeight - 790;   // the reference row in Wind Morph 2
+        constexpr int eastRow = WM_VARIANT >= 2 ? 92 : 0;          // Eastern playing in Wind Morph 3
+        constexpr int extra = baseHeight - 790 - eastRow;          // the reference row in Wind Morph 2
         slotA.setBounds (16, 254, panelW, 374 + extra);
         slotB.setBounds (32 + panelW, 254, panelW, 374 + extra);
 
         // Performance.
-        perfArea = { 16, 638 + extra, baseWidth - 32, 96 };
+        perfArea = { 16, 638 + extra, baseWidth - 32, 96 + eastRow };
         const int y = perfArea.getY() + 8, h = 88;
         int x = perfArea.getX() + 150;
         playModeLabel.setBounds (x, y + 6, 140, 16);
@@ -745,9 +807,27 @@ public:
             k->setBounds (x, y, 86, h);
             x += 88;
         }
-        status.setBounds (perfArea.getX() + 16, perfArea.getBottom() - 26, 130, 20);
+        status.setBounds (perfArea.getX() + 16, perfArea.getY() + 96 - 26, 130, 20);
 
-        keyboard.setBounds (16, 742 + extra, baseWidth - 32, 42);
+#if WM_VARIANT >= 2
+        {
+            const int ey = perfArea.getY() + 96;
+            int ex = perfArea.getX() + 150;
+            tradition.setBounds (ex, ey + 4, 86, 86);
+            ex += 88;
+            drone.setBounds (ex, ey + 4, 86, 86);
+            ex += 100;
+            tuningLabel.setBounds (ex, ey + 10, 130, 16);
+            tuning.setBounds (ex, ey + 34, 130, 28);
+            ex += 146;
+            tonicLabel.setBounds (ex, ey + 10, 160, 16);
+            tonic.setBounds (ex, ey + 34, 160, 28);
+            ex += 180;
+            traditionInfo.setBounds (ex, ey + 10, perfArea.getRight() - 16 - ex, 72);
+        }
+#endif
+
+        keyboard.setBounds (16, 742 + extra + eastRow, baseWidth - 32, 42);
         keyboard.setKeyWidth ((float) keyboard.getWidth() / 36.0f);   // C2 to C7 fills the width
     }
 
@@ -774,6 +854,12 @@ public:
     juce::ComboBox playMode, breathSource;
     std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> playModeAttachment, breathAttachment;
     Knob wheel, glide, velocity, bend, reverbMix, reverbSize, gain;
+#if WM_VARIANT >= 2
+    Knob tradition, drone;
+    juce::Label tuningLabel, tonicLabel, traditionInfo;
+    juce::ComboBox tuning, tonic;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> tuningAttachment, tonicAttachment;
+#endif
 
     juce::MidiKeyboardComponent keyboard;
 };

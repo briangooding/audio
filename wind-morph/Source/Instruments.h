@@ -43,4 +43,12 @@ struct FactoryPatch
 
 const std::vector<FactoryPatch>& factoryPatches();
 
+/** Wind Morph 3: how a built-in Eastern instrument is traditionally played
+    (its natural scale, intonation, ornaments and body), or null for western
+    instruments and names it doesn't know. */
+const Tradition* findTradition (const std::string& instrumentName);
+
+/** A one-line summary of an instrument's tradition for the interface, or "". */
+const char* traditionNotes (const std::string& instrumentName);
+
 } // namespace wm

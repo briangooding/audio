@@ -18,7 +18,8 @@ namespace
     {
         const juce::String morph = "morph", wheel = "morphWheel", mode = "playMode", glide = "glide",
                            source = "breathSource", velocity = "velocitySens", bend = "bendRange",
-                           verbMix = "reverbMix", verbSize = "reverbSize", gain = "gain";
+                           verbMix = "reverbMix", verbSize = "reverbSize", gain = "gain",
+                           tradition = "tradition", tuning = "tuning", tonic = "tonic", drone = "drone";
     }
 
     /** Interface preferences that new instances start with: the last choice made in any instance. */
@@ -38,6 +39,11 @@ namespace
         if (p.logarithmic)
             r.setSkewForCentre (std::sqrt (p.minValue * p.maxValue));
         return r;
+    }
+
+    juce::StringArray tonicChoices()
+    {
+        return { "Instrument's key", "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" };
     }
 
     juce::String formatValue (float v, const char* unit)
@@ -162,6 +168,17 @@ juce::AudioProcessorValueTreeState::ParameterLayout WindMorphProcessor::createPa
                                                              juce::NormalisableRange<float> (-24.0f, 6.0f), 0.0f,
                                                              juce::AudioParameterFloatAttributes().withStringFromValueFunction (
                                                                  [] (float v, int) { return formatValue (v, "dB"); })));
+#if WM_VARIANT >= 2
+    // Wind Morph 3: Eastern playing.
+    layout.add (std::make_unique<juce::AudioParameterFloat> (juce::ParameterID (id::tradition, 3), "Tradition",
+                                                             juce::NormalisableRange<float> (0.0f, 1.0f), 0.6f, percent));
+    layout.add (std::make_unique<juce::AudioParameterChoice> (juce::ParameterID (id::tuning, 3), "Tuning",
+                                                              juce::StringArray { "Equal", "Traditional" }, 0));
+    layout.add (std::make_unique<juce::AudioParameterChoice> (juce::ParameterID (id::tonic, 3), "Tonic",
+                                                              tonicChoices(), 0));
+    layout.add (std::make_unique<juce::AudioParameterFloat> (juce::ParameterID (id::drone, 3), "Drone",
+                                                             juce::NormalisableRange<float> (0.0f, 1.0f), 0.5f, percent));
+#endif
     return layout;
 }
 
@@ -192,6 +209,12 @@ WindMorphProcessor::WindMorphProcessor()
         refOnParam[(size_t) slot]  = apvts.getRawParameterValue (slotPrefix (slot) + "refOn");
         refMixParam[(size_t) slot] = apvts.getRawParameterValue (slotPrefix (slot) + "refMix");
     }
+#endif
+#if WM_VARIANT >= 2
+    traditionParam = apvts.getRawParameterValue (id::tradition);
+    tuningParam    = apvts.getRawParameterValue (id::tuning);
+    tonicParam     = apvts.getRawParameterValue (id::tonic);
+    droneParam     = apvts.getRawParameterValue (id::drone);
 #endif
 
     // A new instance opens on the first factory patch, in the skin last chosen.
@@ -285,6 +308,9 @@ void WindMorphProcessor::loadInstrument (int slot, int libraryIndex)
     apvts.state.setProperty (slotNameProperty (slot), lib[(size_t) libraryIndex].name, nullptr);
 #if WM_VARIANT >= 1
     reloadReference (slot);
+#endif
+#if WM_VARIANT >= 2
+    updateTraditions();
 #endif
     sendChangeMessage();
 }
@@ -406,6 +432,9 @@ void WindMorphProcessor::applyPatchTree (const juce::ValueTree& patch)
     reloadReference (0);
     reloadReference (1);
 #endif
+#if WM_VARIANT >= 2
+    updateTraditions();
+#endif
 }
 
 bool WindMorphProcessor::loadPatch (const juce::File& file)
@@ -466,6 +495,9 @@ void WindMorphProcessor::setStateInformation (const void* data, int size)
 #if WM_VARIANT >= 1
             reloadReference (0);
             reloadReference (1);
+#endif
+#if WM_VARIANT >= 2
+            updateTraditions();
 #endif
             sendChangeMessage();
         }
@@ -529,6 +561,14 @@ void WindMorphProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::M
     for (int slot = 0; slot < 2; ++slot)
         engine.setReference (slot, references[(size_t) slot].pointer.load (std::memory_order_acquire),
                              refOnParam[(size_t) slot]->load() > 0.5f ? refMixParam[(size_t) slot]->load() : 0.0f);
+#endif
+#if WM_VARIANT >= 2
+    perf.eastern = true;
+    perf.tradition = traditionParam->load();
+    perf.traditionalTuning = juce::roundToInt (tuningParam->load()) == 1;
+    perf.tonic = juce::roundToInt (tonicParam->load()) - 1;
+    perf.drone = droneParam->load();
+    engine.setTraditions (traditions[0].load (std::memory_order_acquire), traditions[1].load (std::memory_order_acquire));
 #endif
     engine.setPerformance (perf);
     engine.setInstruments (readSlot (0), readSlot (1));
@@ -607,6 +647,19 @@ void WindMorphProcessor::copyScope (float* dest, int numSamples) const noexcept
     for (int i = 0; i < numSamples; ++i)
         dest[i] = scope[(size_t) ((w - numSamples + i + scopeSize) % scopeSize)];
 }
+
+#if WM_VARIANT >= 2
+void WindMorphProcessor::updateTraditions()
+{
+    for (int slot = 0; slot < 2; ++slot)
+        traditions[(size_t) slot].store (wm::findTradition (getSlotName (slot).toStdString()), std::memory_order_release);
+}
+
+const wm::Tradition* WindMorphProcessor::getTradition (int slot) const
+{
+    return traditions[(size_t) slot].load (std::memory_order_acquire);
+}
+#endif
 
 juce::AudioProcessorEditor* WindMorphProcessor::createEditor()
 {
