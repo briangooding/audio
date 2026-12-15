@@ -1,5 +1,7 @@
 # Infinite Bow
 
+**Project folder:** https://github.com/briangooding/audio/tree/main/infinite-bow
+
 A VST3 effect for Windows that makes a guitar sound as if it is being played
 with a hand-held magnetic string sustainer (the kind of device you hold over
 the strings with your picking hand). Notes fade in instead of starting with a

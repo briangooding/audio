@@ -1,5 +1,7 @@
 # Photo To Frequency
 
+**Project folder:** https://github.com/briangooding/audio/tree/main/photo-to-frequency
+
 A VST3 instrument that turns a picture into sound. Load a JPG (or PNG/GIF) and
 the plugin plays it like a spectrogram: a scan head sweeps across the picture
 and every row becomes one sine partial.

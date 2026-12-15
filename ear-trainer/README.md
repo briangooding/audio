@@ -3,6 +3,7 @@
 Phone-friendly web app for learning frequencies by ear. Single file, no dependencies.
 
 **Live:** https://briangooding.github.io/ear-trainer/ (microphone needs https)
+**Project folder:** https://github.com/briangooding/audio/tree/main/ear-trainer
 
 - **Analyzer:** live spectrum (log frequency axis) plus a scrolling spectrogram, and a readout of the loudest frequency in Hz, nearest note, cents off and tonal band (bass, mids, presence...). Tap the spectrum to read any frequency.
 - **Freeze:** holds the spectrum and drops an orange dot on the captured peak. Drag it (or touch anywhere on the spectrum) to play that frequency and match it to what you heard; "Play tone" holds it, "Back to captured peak" snaps back.

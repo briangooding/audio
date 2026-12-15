@@ -1,5 +1,8 @@
 # Sampler
 
+**Open the app:** https://briangooding.github.io/audio-sampling/  
+**Project folder:** https://github.com/briangooding/audio/tree/main/audio-sampling
+
 Installable web app (PWA) for iPhone: record audio, trim it with draggable handles, export MP3 or WAV.
 No build step. MP3 encoding runs on-device via [lamejs](https://github.com/zhuker/lamejs) (LGPL, in `vendor/`).
 

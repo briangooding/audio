@@ -1,5 +1,7 @@
 # Wind Morph
 
+**Project folder:** https://github.com/briangooding/audio/tree/main/wind-morph
+
 A VST3 instrument that plays wind instruments by physically modeling them,
 from the dizi, xiao and duduk to the flute, clarinet and trumpet. It can
 morph smoothly from one instrument to another while a note is held.
