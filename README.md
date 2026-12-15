@@ -1,13 +1,28 @@
 # audio
 
-A collection of audio projects.
+A collection of audio projects: two web apps and three VST3 plugins, one folder each.
 
-| Project | Type | Open |
-| --- | --- | --- |
-| Ear Trainer | Web app | [Open app](https://briangooding.github.io/ear-trainer/) · [Folder](https://github.com/briangooding/audio/tree/main/ear-trainer) |
-| Sampler (audio-sampling) | Web app (iPhone PWA) | [Open app](https://briangooding.github.io/audio-sampling/) · [Folder](https://github.com/briangooding/audio/tree/main/audio-sampling) |
-| Photo To Frequency | VST3 plugins | [Folder](https://github.com/briangooding/audio/tree/main/photo-to-frequency) |
-| Wind Morph | VST3 plugin | [Folder](https://github.com/briangooding/audio/tree/main/wind-morph) |
-| Infinite Bow | VST3 plugin (Windows) | [Folder](https://github.com/briangooding/audio/tree/main/infinite-bow) |
+## Live
+N/A for the collection as a whole. Each web app has its own link in the table below; the plugins aren't hosted.
 
-The web apps are served from their original repositories' GitHub Pages. For the plugins, each folder's README explains how to download a build.
+## What it does
+
+| Project | What it is | Live | Folder |
+| --- | --- | --- | --- |
+| Ear Trainer | Web app | https://briangooding.github.io/ear-trainer/ | [ear-trainer](ear-trainer/) |
+| Sampler (audio-sampling) | Web app (iPhone PWA) | https://briangooding.github.io/audio-sampling/ | [audio-sampling](audio-sampling/) |
+| Photo To Frequency | VST3 plugins | N/A | [photo-to-frequency](photo-to-frequency/) |
+| Wind Morph | VST3 plugin | N/A | [wind-morph](wind-morph/) |
+| Infinite Bow | VST3 plugin (Windows) | N/A | [infinite-bow](infinite-bow/) |
+
+## How to use
+For a web app, open its Live link. For a plugin, open its folder's README, which explains how to download a build.
+
+## Run locally
+N/A for the collection. Each folder's README says how to run or build that project.
+
+## How it's built
+One folder per project. Plugins ship as numbered versions (see `CLAUDE.md`). Each folder's README follows this same format.
+
+## Deploy
+The web apps are served from their original repositories' GitHub Pages. Plugin builds are described in each plugin's README.

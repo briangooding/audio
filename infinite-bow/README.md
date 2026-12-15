@@ -1,6 +1,12 @@
 # Infinite Bow
 
-**Project folder:** https://github.com/briangooding/audio/tree/main/infinite-bow
+A VST3 effect for Windows that makes a guitar sustain like a magnetic string sustainer.
+
+## Live
+
+N/A: it's a VST3 plugin, not a web page.
+
+## What it does
 
 A VST3 effect for Windows that makes a guitar sound as if it is being played
 with a hand-held magnetic string sustainer (the kind of device you hold over
@@ -12,7 +18,7 @@ It is built for virtual guitar instruments as well as real guitars: put it
 straight after the guitar instrument (or the DI track) and before any amp or
 other effects.
 
-## How it works
+### How it works
 
 A real magnetic bow is a feedback loop: a pickup coil hears the string, an
 amplifier boosts it, and a driver coil pushes it back into the same string, so
@@ -30,7 +36,11 @@ the string never stops. The plugin copies that loop:
 4. A swell envelope fades each note in, and the note ends when you mute the
    strings.
 
-## Controls
+## How to use
+
+Load the plugin in your DAW (see Getting the plugin under Deploy to download a build), then use the controls described below.
+
+### Controls
 
 The switch in the header:
 
@@ -64,7 +74,7 @@ Hover over any control for an explanation; the **Tooltips** switch turns
 those off. Every setting, including Strings, can be automated and is saved
 with the project.
 
-### Playing tips
+#### Playing tips
 
 - Play **single notes**. Like the real device it bows one string; on chords it
   picks one note or holds the last clear one.
@@ -76,20 +86,13 @@ with the project.
 - The pitch is found from about 45 ms of sound, so very fast runs will smear.
   This matches the instrument: a magnetic bow is played slowly.
 
-## Getting the plugin
+## Run locally
 
-Every push that changes `infinite-bow/` builds the plugin for Windows. Open the
-latest **Infinite Bow (Windows VST3)** run under the repository's **Actions** tab
-and download `InfiniteBow-Windows`. It contains `Infinite Bow.vst3` and the
-standalone `Infinite Bow.exe`. Copy the `.vst3` to
+N/A: it's a plugin, so there's nothing to open in a browser. To build it, see Building under How it's built.
 
-`C:\Program Files\Common Files\VST3`
+## How it's built
 
-then rescan plugins in your DAW. It shows up as an effect from "Infinite Bow".
-The build isn't signed with a developer certificate, so Windows may ask before
-running the standalone app the first time.
-
-## Building
+### Building
 
 Needs CMake 3.22+ and a C++17 compiler (Visual Studio 2022 on Windows). JUCE 8
 is downloaded during configuration.
@@ -102,7 +105,7 @@ The plugin ends up in `build/InfiniteBow_artefacts/Release/VST3`.
 Linux (used for the headless tests) also needs the development packages for
 ALSA, X11 (Xext, Xrandr, Xinerama, Xcursor, Xcomposite), FreeType and Fontconfig.
 
-### Tests
+#### Tests
 
     build/InfiniteBowRenderTest_artefacts/Release/InfiniteBowRenderTest [output-dir]
     build/InfiniteBowRenderTest_artefacts/Release/InfiniteBowRenderTest my-guitar.wav output-dir
@@ -116,7 +119,7 @@ and saved state behave. Given an output folder it also writes `dry.wav`,
 editor; given a WAV of your own playing it writes `processed.wav` too. The
 host check loads the built VST3 the way a DAW would and plays a note through it.
 
-## Layout
+### Layout
 
 - `Source/PluginConfig.h` - which version is being built
 - `Source/PitchTracker.*` - finds the note being played (YIN method)
@@ -124,8 +127,23 @@ host check loads the built VST3 the way a DAW would and plays a note through it.
 - `Source/PluginProcessor.*` - parameters, mixing, saved state
 - `Source/PluginEditor.*` - the interface
 
-## Licence note
+### Licence note
 
 The plugin is built on [JUCE](https://juce.com), which is dual-licensed: AGPLv3
 or a commercial JUCE licence. Distributing binaries means complying with one of
 those.
+
+## Deploy
+
+### Getting the plugin
+
+Every push that changes `infinite-bow/` builds the plugin for Windows. Open the
+latest **Infinite Bow (Windows VST3)** run under the repository's **Actions** tab
+and download `InfiniteBow-Windows`. It contains `Infinite Bow.vst3` and the
+standalone `Infinite Bow.exe`. Copy the `.vst3` to
+
+`C:\Program Files\Common Files\VST3`
+
+then rescan plugins in your DAW. It shows up as an effect from "Infinite Bow".
+The build isn't signed with a developer certificate, so Windows may ask before
+running the standalone app the first time.

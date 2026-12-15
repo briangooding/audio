@@ -2,13 +2,30 @@
 
 Phone-friendly web app for learning frequencies by ear. Single file, no dependencies.
 
-**Live:** https://briangooding.github.io/ear-trainer/ (microphone needs https)
-**Project folder:** https://github.com/briangooding/audio/tree/main/ear-trainer
+## Live
+https://briangooding.github.io/ear-trainer/ (microphone needs https)
 
+## What it does
 - **Analyzer:** live spectrum (log frequency axis) plus a scrolling spectrogram, and a readout of the loudest frequency in Hz, nearest note, cents off and tonal band (bass, mids, presence...). Tap the spectrum to read any frequency.
 - **Freeze:** holds the spectrum and drops an orange dot on the captured peak. Drag it (or touch anywhere on the spectrum) to play that frequency and match it to what you heard; "Play tone" holds it, "Back to captured peak" snaps back.
 - **Tone:** play any 20 Hz–16 kHz tone (sine, triangle, square, saw) by slider, number, semitone/octave steps, or by tapping the spectrum. Landmark chips jump to useful frequencies.
 - **Level:** sound level meter in dBA (A-weighted, how ears hear) or dBZ (flat), Fast or Slow response, with average (Leq), max, min, a 30-second history and a NIOSH safe-exposure estimate above 80 dBA. Phone mics are uncalibrated, so type in a reference meter's reading to calibrate; the offset is saved on the device. A small level readout also shows under the analyzer while the mic is on.
 - **Quiz:** *Learn* mode plays a frequency per button; *Test* mode plays a hidden tone and you name it (octave or ⅓-octave levels). Spectrum is hidden until you answer. Score and streak are saved on the device.
 
-The mic is opened with echo cancellation, noise suppression and auto-gain off so tones aren't filtered. Peak frequency uses a 16384-point FFT with parabolic interpolation (about ±1 Hz).
+## How to use
+Open the Live link and allow the microphone. On iPhone, tap Share, then **Add to Home Screen**.
+
+## Run locally
+Serve the folder (the microphone needs https or `localhost`):
+
+```bash
+python3 -m http.server 8000
+```
+
+Then open http://localhost:8000.
+
+## How it's built
+Single file, no dependencies. The mic is opened with echo cancellation, noise suppression and auto-gain off so tones aren't filtered. Peak frequency uses a 16384-point FFT with parabolic interpolation (about ±1 Hz).
+
+## Deploy
+Served from its original repository's GitHub Pages (https://briangooding.github.io/ear-trainer/). The copy in this repo's `ear-trainer/` folder is the project source.

@@ -1,6 +1,12 @@
 # Wind Morph
 
-**Project folder:** https://github.com/briangooding/audio/tree/main/wind-morph
+A VST3 instrument that plays physically modeled wind instruments and morphs between them.
+
+## Live
+
+N/A: it's a VST3 plugin, not a web page.
+
+## What it does
 
 A VST3 instrument that plays wind instruments by physically modeling them,
 from the dizi, xiao and duduk to the flute, clarinet and trumpet. It can
@@ -8,7 +14,7 @@ morph smoothly from one instrument to another while a note is held.
 
 ![Creamsicle skin](docs/editor-creamsicle.png)
 
-## How it makes sound
+### How it makes sound
 
 Nothing is sampled. Every wind instrument is a tube (the **bore**) driven by
 something that turns steady breath into vibration (the **exciter**). Wind
@@ -42,7 +48,7 @@ breath into the next note. Two things a player does by ear are built in:
   disappears), the voice darkens the tube until it falls back, as a player
   would ease the embouchure.
 
-## Morphing
+### Morphing
 
 Pick an instrument for **A** and for **B**, then move **Morph**. Every
 setting blends continuously (pitches, times and resonances on a log scale, so
@@ -61,36 +67,7 @@ halfway sounds halfway).
 Morph is automatable and the mod wheel can move it (**Mod Wheel**, in the
 Performance row: how far, and in which direction).
 
-## Controls
-
-Each instrument (A and B) has:
-
-- **Exciter**: Jet, Reed or Lips.
-- **Breath**: how hard it's blown.
-- **Bore**: tube shape (see above). For jets it balances the edge against
-  the open end; for lips it's the bell.
-- **Embouchure**: jet length (jets), how firmly the reed is held (reeds), lip
-  tension (lips).
-- **Brightness** and **Damping**: how the tube loses energy, especially in
-  the high harmonics.
-- **Noise**, **Chiff**, **Buzz**: breath noise, attack burst, membrane buzz.
-- **Body Freq**, **Body**: the body resonance.
-- **Level**: to balance A against B.
-- **Vibrato**, **Vib Rate**, **Scoop**, **Attack**, **Release**.
-
-Performance:
-
-- **Play Mode**: Mono (legato, like a real wind instrument) or Poly (for
-  chords, such as on the sheng).
-- **Breath Source**: velocity, a breath controller (CC2), expression (CC11)
-  or aftertouch. A breath controller is the most expressive way to play.
-- **Velocity**, **Glide** (legato slide time), **Bend** range, **Mod
-  Wheel** (to morph), **Reverb**, **Room**, **Gain**.
-
-The **on-screen keyboard** plays too. Hover over any control for an
-explanation (the **Tooltips** switch turns these off).
-
-## Instruments and patches
+### Instruments and patches
 
 Built-in instruments, each with its usual range shown when selected:
 
@@ -115,7 +92,7 @@ under **Your patches** in the patch menu. **Load Patch...** opens one, or
 drag a `.wmpatch` file onto the window. The file is plain XML, with each
 setting in its own units. The DAW project remembers the patch name.
 
-## Skins
+### Skins
 
 The default **creamsicle** skin is orange and cream with black text and
 controls. **Dark mode** (top right) switches to a warm near-black skin with
@@ -124,7 +101,7 @@ in the last skin you picked. The window can be resized; it keeps its shape.
 
 ![Dark skin](docs/editor-dark.png)
 
-## Versions
+### Versions
 
 Each new version is a separate plugin with its own name and IDs, so a project
 that uses an older one keeps loading it and sounding the same.
@@ -138,7 +115,7 @@ Wind Morph 2 plays alongside version 1: both can be installed at once. Patches
 saved in version 1 open in version 2 (both instruments switched on); a version 2
 patch opens in version 1 with the new settings ignored.
 
-### Wind Morph 2
+#### Wind Morph 2
 
 **Instrument on.** Each instrument card has an *Instrument on* switch. Turn B
 off and you hear A alone, whatever the morph slider says (and the other way
@@ -185,20 +162,46 @@ by ear and by measurement against the model's own behaviour (tuning, level and
 smooth morphs are tested), not against real recordings. Reference recordings
 are the way to hold the model up to the real thing and judge it.
 
-## Getting the plugin
+## How to use
 
-Every push that changes this folder builds Wind Morph for Windows: open the
-latest **Wind Morph** run under the repository's **Actions** tab and download
-`WindMorph2-Windows` (the newest version only; earlier builds stay available in
-older runs). It contains `Wind Morph 2.vst3`, the standalone
-`Wind Morph 2.exe`, and a `Demos` folder with recordings of the instruments and
-morphs made by the test run. Copy the `.vst3` to:
+Load the plugin in your DAW (see Getting the plugin under Deploy to download a build), then use the controls described below.
 
-`C:\Program Files\Common Files\VST3`, then rescan plugins in your DAW. The
-build isn't signed with a developer certificate, so Windows may ask before
-running the standalone app the first time.
+### Controls
 
-## Building
+Each instrument (A and B) has:
+
+- **Exciter**: Jet, Reed or Lips.
+- **Breath**: how hard it's blown.
+- **Bore**: tube shape (see above). For jets it balances the edge against
+  the open end; for lips it's the bell.
+- **Embouchure**: jet length (jets), how firmly the reed is held (reeds), lip
+  tension (lips).
+- **Brightness** and **Damping**: how the tube loses energy, especially in
+  the high harmonics.
+- **Noise**, **Chiff**, **Buzz**: breath noise, attack burst, membrane buzz.
+- **Body Freq**, **Body**: the body resonance.
+- **Level**: to balance A against B.
+- **Vibrato**, **Vib Rate**, **Scoop**, **Attack**, **Release**.
+
+Performance:
+
+- **Play Mode**: Mono (legato, like a real wind instrument) or Poly (for
+  chords, such as on the sheng).
+- **Breath Source**: velocity, a breath controller (CC2), expression (CC11)
+  or aftertouch. A breath controller is the most expressive way to play.
+- **Velocity**, **Glide** (legato slide time), **Bend** range, **Mod
+  Wheel** (to morph), **Reverb**, **Room**, **Gain**.
+
+The **on-screen keyboard** plays too. Hover over any control for an
+explanation (the **Tooltips** switch turns these off).
+
+## Run locally
+
+N/A: it's a plugin, so there's nothing to open in a browser. To build it, see Building under How it's built.
+
+## How it's built
+
+### Building
 
 Needs CMake 3.22+ and a C++17 compiler (Visual Studio 2022, Xcode, or
 GCC/Clang). JUCE 8 is downloaded during configuration.
@@ -212,7 +215,7 @@ WindMorph2_VST3` to build just the newest. The plugin ends up in
 AU is built too). Linux also needs the development packages for ALSA, X11
 (Xext, Xrandr, Xinerama, Xcursor, Xcomposite), FreeType and Fontconfig.
 
-### Tests
+#### Tests
 
     build/WindMorph2RenderTest_artefacts/Release/WindMorph2RenderTest [output-dir]
     build/WindMorph2HostCheck_artefacts/Release/WindMorph2HostCheck "build/WindMorph2_artefacts/Release/VST3/Wind Morph 2.vst3"
@@ -228,7 +231,7 @@ checked for level and tuning), and draws both skins. Given an output directory i
 writes demo recordings and screenshots there. The host check loads the built
 VST3 through a VST3 host and plays a note.
 
-### Known limits
+#### Known limits
 
 The lowest note or two of the conical reeds (alto sax, bassoon, suona,
 shehnai) can start out of tune or briefly jump to a higher mode in the first
@@ -236,7 +239,7 @@ tenth of a second, much as on the real instruments. They settle within a few
 cents. Pitch memory makes later attacks start much closer, but an occasional
 cracked attack can still happen.
 
-## Layout
+### Layout
 
 - `Source/PluginConfig.h`: which version the sources build (`WM_VARIANT`)
 - `Source/WindModel.*`: the physical models, voices, intonation, morph and the
@@ -245,8 +248,23 @@ cracked attack can still happen.
 - `Source/PluginProcessor.*`: parameters, MIDI, reverb, patches, state
 - `Source/PluginEditor.*`: the interface and the two skins
 
-## Licence note
+### Licence note
 
 The plugin is built on [JUCE](https://juce.com), which is dual-licensed:
 AGPLv3 or a commercial JUCE licence. Distributing binaries means complying
 with one of those.
+
+## Deploy
+
+### Getting the plugin
+
+Every push that changes this folder builds Wind Morph for Windows: open the
+latest **Wind Morph** run under the repository's **Actions** tab and download
+`WindMorph2-Windows` (the newest version only; earlier builds stay available in
+older runs). It contains `Wind Morph 2.vst3`, the standalone
+`Wind Morph 2.exe`, and a `Demos` folder with recordings of the instruments and
+morphs made by the test run. Copy the `.vst3` to:
+
+`C:\Program Files\Common Files\VST3`, then rescan plugins in your DAW. The
+build isn't signed with a developer certificate, so Windows may ask before
+running the standalone app the first time.

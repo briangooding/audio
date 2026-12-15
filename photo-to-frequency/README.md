@@ -1,6 +1,12 @@
 # Photo To Frequency
 
-**Project folder:** https://github.com/briangooding/audio/tree/main/photo-to-frequency
+VST3 instruments that turn a picture into sound.
+
+## Live
+
+N/A: it's a VST3 plugin, not a web page.
+
+## What it does
 
 A VST3 instrument that turns a picture into sound. Load a JPG (or PNG/GIF) and
 the plugin plays it like a spectrogram: a scan head sweeps across the picture
@@ -16,33 +22,7 @@ and every row becomes one sine partial.
 It is polyphonic (8 voices). Each MIDI note starts its own scan, transposed to
 that note. The **Play** button holds a C3 so you can listen without a keyboard.
 
-## Controls
-
-- **Load Image...** or drag a file onto the picture. Camera JPEGs are rotated
-  according to their EXIF orientation. A reduced copy of the picture is saved
-  inside the DAW project, so the project still plays if the file moves.
-- **Scan Mode** - Loop, Ping-Pong (back and forth) or One-Shot (once, then release).
-- **Tuning** - how rows map to pitch:
-  - *Harmonic*: row *n* is the *n*-th harmonic of the played note. The picture
-    becomes the changing timbre of one pitched tone.
-  - *Free*: rows are spread evenly over **Range** octaves above the note. Closest
-    to a true spectrogram; dense pictures sound noisy.
-  - *Chromatic / Major / Minor / Pentatonic*: as Free, but each row snaps to the
-    nearest note of the scale, so the picture plays chords and melodies.
-- **Partials** - 16, 32, 64 or 128 rows.
-- **Contrast** - higher values keep only the brightest parts. Photos are bright
-  almost everywhere, so this is the main control for going from a wash to
-  distinct shapes.
-- **Threshold** - anything darker than this is silent.
-- **Invert** - dark plays, bright is silent.
-- **Tilt** - how much quieter the higher partials are.
-- **Colour Width** - how far colour moves sound left and right. 0 is mono.
-- **Attack / Release**, **Gain**.
-
-The level is matched automatically so that the loudest moment of any picture
-comes out at roughly the same volume.
-
-## Photo To Frequency Split
+### Photo To Frequency Split
 
 A second plugin, built from the same code and installed alongside the first. It
 does everything above and adds:
@@ -65,7 +45,7 @@ does everything above and adds:
 With the filter fully open (Low-Pass at 20000 Hz, Env Amount 0, the defaults)
 and the whole picture selected, it sounds the same as the original.
 
-## Photo Freq
+### Photo Freq
 
 A third plugin, built on Split and installed alongside the other two. It has
 everything Split has and adds:
@@ -85,7 +65,7 @@ everything Split has and adds:
   the loaded picture instead of stretching it, and the window adjusts its
   height to suit when a picture is loaded. Resizing the window keeps the shape.
 
-## Photo Freq 2
+### Photo Freq 2
 
 A fourth plugin, built on Photo Freq and installed alongside the others. It has
 everything Photo Freq has and adds:
@@ -113,7 +93,7 @@ everything Photo Freq has and adds:
   audible range (10 octaves, 20 Hz to 20 kHz), +50% about 5 octaves, and
   negative amounts sweep downwards.
 
-## Photo Freq 3
+### Photo Freq 3
 
 The newest version, built on Photo Freq 2. It has everything Photo Freq 2 has
 and adds:
@@ -129,20 +109,43 @@ and adds:
 - Opens patches saved by Photo Freq 2. Its own patches go in a
   `Photo Freq 3 Patches` folder in Documents by default.
 
-## Getting the plugin
+## How to use
 
-Every push builds the newest plugin, Photo Freq 3, for Windows: open the
-latest run under the repository's **Actions** tab and download
-`PhotoFreq3-Windows`. It contains `Photo Freq 3.vst3` and the standalone
-`Photo Freq 3.exe`. (The older plugins and the macOS/Linux versions can still
-be built from the sources, but aren't part of the download.) Copy the `.vst3`
-to:
+Load the plugin in your DAW (see Getting the plugin under Deploy to download a build), then use the controls described below.
 
-`C:\Program Files\Common Files\VST3`, then rescan plugins in your DAW. The
-build isn't signed with a developer certificate, so Windows may ask before
-running the standalone app the first time.
+### Controls
 
-## Building
+- **Load Image...** or drag a file onto the picture. Camera JPEGs are rotated
+  according to their EXIF orientation. A reduced copy of the picture is saved
+  inside the DAW project, so the project still plays if the file moves.
+- **Scan Mode** - Loop, Ping-Pong (back and forth) or One-Shot (once, then release).
+- **Tuning** - how rows map to pitch:
+  - *Harmonic*: row *n* is the *n*-th harmonic of the played note. The picture
+    becomes the changing timbre of one pitched tone.
+  - *Free*: rows are spread evenly over **Range** octaves above the note. Closest
+    to a true spectrogram; dense pictures sound noisy.
+  - *Chromatic / Major / Minor / Pentatonic*: as Free, but each row snaps to the
+    nearest note of the scale, so the picture plays chords and melodies.
+- **Partials** - 16, 32, 64 or 128 rows.
+- **Contrast** - higher values keep only the brightest parts. Photos are bright
+  almost everywhere, so this is the main control for going from a wash to
+  distinct shapes.
+- **Threshold** - anything darker than this is silent.
+- **Invert** - dark plays, bright is silent.
+- **Tilt** - how much quieter the higher partials are.
+- **Colour Width** - how far colour moves sound left and right. 0 is mono.
+- **Attack / Release**, **Gain**.
+
+The level is matched automatically so that the loudest moment of any picture
+comes out at roughly the same volume.
+
+## Run locally
+
+N/A: it's a plugin, so there's nothing to open in a browser. To build it, see Building under How it's built.
+
+## How it's built
+
+### Building
 
 Needs CMake 3.22+ and a C++17 compiler (Visual Studio 2022, Xcode, or GCC/Clang).
 JUCE 8 is downloaded during configuration.
@@ -158,7 +161,7 @@ The plugins end up in `build/PhotoToFrequency_artefacts/Release/VST3`,
 Linux also needs the development packages for ALSA, X11 (Xext, Xrandr, Xinerama,
 Xcursor, Xcomposite), FreeType and Fontconfig.
 
-### Tests
+#### Tests
 
 Headless checks are built alongside the plugins:
 
@@ -175,7 +178,7 @@ scanning, the stereo sources, Env Amount and patches); given a photo and an
 output directory they also write `render.wav` and a screenshot of the editor.
 The host check loads a built VST3 through a VST3 host and plays a note.
 
-## Layout
+### Layout
 
 - `Source/PluginConfig.h` - which of the four plugins is being built
 - `Source/ImageSpectrum.*` - loads the picture and reduces it to brightness/pan grids
@@ -183,8 +186,23 @@ The host check loads a built VST3 through a VST3 host and plays a note.
 - `Source/PluginProcessor.*` - parameters, MIDI, state
 - `Source/PluginEditor.*` - the interface
 
-## Licence note
+### Licence note
 
 The plugin is built on [JUCE](https://juce.com), which is dual-licensed: AGPLv3
 or a commercial JUCE licence. Distributing binaries means complying with one of
 those.
+
+## Deploy
+
+### Getting the plugin
+
+Every push builds the newest plugin, Photo Freq 3, for Windows: open the
+latest run under the repository's **Actions** tab and download
+`PhotoFreq3-Windows`. It contains `Photo Freq 3.vst3` and the standalone
+`Photo Freq 3.exe`. (The older plugins and the macOS/Linux versions can still
+be built from the sources, but aren't part of the download.) Copy the `.vst3`
+to:
+
+`C:\Program Files\Common Files\VST3`, then rescan plugins in your DAW. The
+build isn't signed with a developer certificate, so Windows may ask before
+running the standalone app the first time.
