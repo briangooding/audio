@@ -1,9 +1,9 @@
 # Sampler
 
-Installable web app (PWA) for iPhone: record audio, trim it with draggable handles, export MP3 or WAV.
+Record audio on your iPhone, trim it with draggable handles and export MP3 or WAV
 
 ## Live
-https://briangooding.github.io/audio-sampling/
+https://briangooding.github.io/audio/audio-sampling/
 
 ## What it does
 - Record audio, trim it with draggable handles, export MP3 or WAV
@@ -27,4 +27,4 @@ Then open `http://localhost:8000`.
 No build step. MP3 encoding runs on-device via [lamejs](https://github.com/zhuker/lamejs) (LGPL, in `vendor/`).
 
 ## Deploy
-GitHub Pages. In repo Settings > Pages set Source to "GitHub Actions"; pushes to `main` deploy via `.github/workflows/pages.yml`.
+This folder is served by the `audio` repo's GitHub Pages (deploy from `main`, root folder), so pushes to `main` publish it. The `.github/workflows/pages.yml` in this folder is unused: GitHub only runs workflows from the repo root. After a change to cached files, bump `VERSION` in `sw.js` so phones fetch the new copy.

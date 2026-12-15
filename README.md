@@ -10,7 +10,7 @@ N/A for the collection as a whole. Each web app has its own link in the table be
 | Project | What it is | Live | Folder |
 | --- | --- | --- | --- |
 | Ear Trainer | Web app | https://briangooding.github.io/audio/ear-trainer/ | [ear-trainer](ear-trainer/) |
-| Sampler (audio-sampling) | Web app (iPhone PWA) | https://briangooding.github.io/audio-sampling/ | [audio-sampling](audio-sampling/) |
+| Sampler (audio-sampling) | Web app (iPhone PWA) | https://briangooding.github.io/audio/audio-sampling/ | [audio-sampling](audio-sampling/) |
 | Photo To Frequency | VST3 plugins | N/A | [photo-to-frequency](photo-to-frequency/) |
 | Wind Morph | VST3 plugin | N/A | [wind-morph](wind-morph/) |
 | Infinite Bow | VST3 plugin (Windows) | N/A | [infinite-bow](infinite-bow/) |
@@ -25,4 +25,4 @@ N/A for the collection. Each folder's README says how to run or build that proje
 One folder per project. Plugins ship as numbered versions (see `CLAUDE.md`). Each folder's README follows this same format.
 
 ## Deploy
-Ear Trainer is served from this repo's GitHub Pages (`main` branch, root folder). Other web apps are served from their own repositories' GitHub Pages. Plugin builds are described in each plugin's README.
+The web apps (Ear Trainer and Sampler) are served from this repo's GitHub Pages (`main` branch, root folder). Plugin builds are described in each plugin's README.

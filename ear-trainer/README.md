@@ -3,7 +3,7 @@
 Learn frequencies by ear with a live spectrum, tone generator, quiz and sound level meter on your phone
 
 ## Live
-https://briangooding.github.io/audio/ear-trainer/ (microphone needs https). Works once GitHub Pages is enabled for this repo (Settings, Pages, deploy from `main`, root folder).
+https://briangooding.github.io/audio/ear-trainer/ (microphone needs https).
 
 ## What it does
 - **Analyzer:** live spectrum (log frequency axis) plus a scrolling spectrogram, and a readout of the loudest frequency in Hz, nearest note, cents off and tonal band (bass, mids, presence...). Tap the spectrum to read any frequency.
