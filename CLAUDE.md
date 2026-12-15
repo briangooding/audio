@@ -22,8 +22,9 @@ Each plugin's folder has a `CLAUDE.md` with the details.
 ## Known gap
 
 Each folder's `.github/workflows` files (Pages, plugin builds) do not run from a subfolder. GitHub only runs
-workflows from the repo's root `.github/workflows`. The `wind-morph` and `infinite-bow` build workflows were
-removed from the `apps` repo; their last versions are in that repo's git history.
+workflows from the repo's root `.github/workflows`. Wind Morph's Windows build is there
+(`.github/workflows/wind-morph.yml`, filtered to `wind-morph/**`). `photo-to-frequency/.github/workflows/build.yml`
+and the `infinite-bow` build still don't run from this repo; give each a root workflow the same way.
 
 ## Repo blurb (all repos)
 

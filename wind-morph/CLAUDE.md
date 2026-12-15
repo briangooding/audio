@@ -27,5 +27,5 @@ To add variant N:
   runtime flag) so older variants stay unchanged.
 - Keep `.wmpatch` files loadable by newer variants.
 - Test only the newest variant locally (`WindMorphNRenderTest`, `WindMorphNHostCheck`). CI
-  (`.github/workflows/wind-morph.yml`) ships only the newest, Windows only; update the three `env:` lines.
+  (`.github/workflows/wind-morph.yml` at the repository root) ships only the newest, Windows only; update the three `env:` lines.
 - Add a section for the new version in `README.md`.
