@@ -27,4 +27,4 @@ Then open `http://localhost:8000`.
 No build step. MP3 encoding runs on-device via [lamejs](https://github.com/zhuker/lamejs) (LGPL, in `vendor/`).
 
 ## Deploy
-This folder is served by the `audio` repo's GitHub Pages (deploy from `main`, root folder), so pushes to `main` publish it. The `.github/workflows/pages.yml` in this folder is unused: GitHub only runs workflows from the repo root. After a change to cached files, bump `VERSION` in `sw.js` so phones fetch the new copy.
+This folder is served by the `audio` repo's GitHub Pages (deploy from `main`, root folder), so pushes to `main` publish it. After a change to cached files, bump `VERSION` in `sw.js` so phones fetch the new copy.
