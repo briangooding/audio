@@ -2,7 +2,7 @@ cmake_minimum_required(VERSION 3.22)
 
 set(CMAKE_OSX_DEPLOYMENT_TARGET "10.15" CACHE STRING "Minimum macOS version")
 
-project(WindMorph VERSION 1.0.0 LANGUAGES C CXX)
+project(WindMorph VERSION 2.0.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -29,59 +29,68 @@ if(APPLE)
     list(APPEND WM_FORMATS AU)
 endif()
 
-juce_add_plugin(WindMorph
-    PRODUCT_NAME              "Wind Morph"
-    COMPANY_NAME              "Wind Morph"
-    BUNDLE_ID                 "com.windmorph.plugin"
-    PLUGIN_MANUFACTURER_CODE  Wmph
-    PLUGIN_CODE               Wmp1
-    FORMATS                   ${WM_FORMATS}
-    IS_SYNTH                  TRUE
-    NEEDS_MIDI_INPUT          TRUE
-    NEEDS_MIDI_OUTPUT         FALSE
-    IS_MIDI_EFFECT            FALSE
-    EDITOR_WANTS_KEYBOARD_FOCUS FALSE
-    VST3_CATEGORIES           Instrument Synth
-    AU_MAIN_TYPE              kAudioUnitType_MusicDevice
-    COPY_PLUGIN_AFTER_BUILD   FALSE)
+# Every version of the plugin is built from the same sources; WM_VARIANT selects
+# which one (see Source/PluginConfig.h). Each has its own plugin code and bundle
+# id, so a host lists them as separate plugins and old projects keep working.
+function(wm_add_plugin target product_name plugin_code bundle_id variant)
+    juce_add_plugin(${target}
+        PRODUCT_NAME              "${product_name}"
+        COMPANY_NAME              "Wind Morph"
+        BUNDLE_ID                 "${bundle_id}"
+        PLUGIN_MANUFACTURER_CODE  Wmph
+        PLUGIN_CODE               ${plugin_code}
+        FORMATS                   ${WM_FORMATS}
+        IS_SYNTH                  TRUE
+        NEEDS_MIDI_INPUT          TRUE
+        NEEDS_MIDI_OUTPUT         FALSE
+        IS_MIDI_EFFECT            FALSE
+        EDITOR_WANTS_KEYBOARD_FOCUS FALSE
+        VST3_CATEGORIES           Instrument Synth
+        AU_MAIN_TYPE              kAudioUnitType_MusicDevice
+        COPY_PLUGIN_AFTER_BUILD   FALSE)
 
-target_sources(WindMorph PRIVATE
-    Source/WindModel.cpp
-    Source/Instruments.cpp
-    Source/PluginProcessor.cpp
-    Source/PluginEditor.cpp)
+    target_sources(${target} PRIVATE
+        Source/WindModel.cpp
+        Source/Instruments.cpp
+        Source/PluginProcessor.cpp
+        Source/PluginEditor.cpp)
 
-target_compile_definitions(WindMorph PUBLIC
-    JUCE_WEB_BROWSER=0
-    JUCE_USE_CURL=0
-    JUCE_VST3_CAN_REPLACE_VST2=0
-    JUCE_DISPLAY_SPLASH_SCREEN=0)
-
-target_link_libraries(WindMorph
-    PRIVATE
-        juce::juce_audio_utils
-    PUBLIC
-        juce::juce_recommended_config_flags
-        juce::juce_recommended_warning_flags)
-
-if(WM_BUILD_TESTS)
-    # Sound, morphing, patches, state and the editor, without a host.
-    juce_add_console_app(WindMorphRenderTest)
-    target_sources(WindMorphRenderTest PRIVATE Tests/RenderTest.cpp)
-    target_include_directories(WindMorphRenderTest PRIVATE Source)
-    target_link_libraries(WindMorphRenderTest PRIVATE
-        WindMorph
-        juce::juce_audio_utils)
-
-    # Loads the built .vst3 through JUCE's VST3 host, the way a DAW would.
-    juce_add_console_app(WindMorphHostCheck)
-    target_sources(WindMorphHostCheck PRIVATE Tests/HostCheck.cpp)
-    target_compile_definitions(WindMorphHostCheck PRIVATE
-        JUCE_PLUGINHOST_VST3=1
+    target_compile_definitions(${target} PUBLIC
+        WM_VARIANT=${variant}
         JUCE_WEB_BROWSER=0
-        JUCE_USE_CURL=0)
-    target_link_libraries(WindMorphHostCheck PRIVATE
-        juce::juce_audio_utils
-        juce::juce_recommended_config_flags)
-    add_dependencies(WindMorphHostCheck WindMorph_VST3)
-endif()
+        JUCE_USE_CURL=0
+        JUCE_VST3_CAN_REPLACE_VST2=0
+        JUCE_DISPLAY_SPLASH_SCREEN=0)
+
+    target_link_libraries(${target}
+        PRIVATE
+            juce::juce_audio_utils
+        PUBLIC
+            juce::juce_recommended_config_flags
+            juce::juce_recommended_warning_flags)
+
+    if(WM_BUILD_TESTS)
+        # Sound, morphing, patches, state and the editor, without a host.
+        juce_add_console_app(${target}RenderTest)
+        target_sources(${target}RenderTest PRIVATE Tests/RenderTest.cpp)
+        target_include_directories(${target}RenderTest PRIVATE Source)
+        target_link_libraries(${target}RenderTest PRIVATE
+            ${target}
+            juce::juce_audio_utils)
+
+        # Loads the built .vst3 through JUCE's VST3 host, the way a DAW would.
+        juce_add_console_app(${target}HostCheck)
+        target_sources(${target}HostCheck PRIVATE Tests/HostCheck.cpp)
+        target_compile_definitions(${target}HostCheck PRIVATE
+            JUCE_PLUGINHOST_VST3=1
+            JUCE_WEB_BROWSER=0
+            JUCE_USE_CURL=0)
+        target_link_libraries(${target}HostCheck PRIVATE
+            juce::juce_audio_utils
+            juce::juce_recommended_config_flags)
+        add_dependencies(${target}HostCheck ${target}_VST3)
+    endif()
+endfunction()
+
+wm_add_plugin(WindMorph  "Wind Morph"   Wmp1 "com.windmorph.plugin"  0)
+wm_add_plugin(WindMorph2 "Wind Morph 2" Wmp2 "com.windmorph.plugin2" 1)

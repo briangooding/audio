@@ -290,7 +290,76 @@ SlotPanel::SlotPanel (WindMorphProcessor& p, int s) : processor (p), slot (s)
         for (const auto& spec : specs)
             if (juce::String (spec.suffix) == suffix)
                 addAndMakeVisible (knobs.add (new Knob (processor.apvts, prefix + spec.suffix, spec.name, spec.tooltip)));
+
+#if WM_VARIANT >= 1
+    const juce::String who = slot == 0 ? "A" : "B";
+    onToggle.setButtonText ("Instrument on");
+    onToggle.setTooltip ("Instrument on: switch this instrument off to hear the other one on its own, at full fidelity, with the morph out of the way. "
+                         "At least one instrument stays on.");
+    onToggle.onClick = [this] { processor.setSlotOn (slot, onToggle.getToggleState()); };
+    addAndMakeVisible (onToggle);
+
+    refToggle.setButtonText ("Reference");
+    refToggle.setTooltip ("Reference: plays recordings of the real instrument (from the Wind Morph Samples folder) instead of, or blended with, the physical model. "
+                          "Turn it off to hear the model alone.");
+    addAndMakeVisible (refToggle);
+    refToggleAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (processor.apvts, prefix + "refOn", refToggle);
+
+    refMix.setSliderStyle (juce::Slider::LinearHorizontal);
+    refMix.setTextBoxStyle (juce::Slider::TextBoxRight, false, 56, 22);
+    refMix.setTooltip ("Ref Mix: the blend between the physical model (left) and the recordings (right). In the middle you hear both together, "
+                       "kept in tune and in step with each other.");
+    addAndMakeVisible (refMix);
+    refMixLabel.setText ("Ref Mix", juce::dontSendNotification);
+    styleCaption (refMixLabel, 13.0f, true);
+    addAndMakeVisible (refMixLabel);
+    refMixAttachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (processor.apvts, prefix + "refMix", refMix);
+
+    samplesButton.setButtonText ("Samples...");
+    samplesButton.setTooltip ("Samples: choose a different folder of recordings, open the samples folder, or reload after adding files.");
+    samplesButton.onClick = [this] { if (onSamplesMenu) onSamplesMenu (slot); };
+    addAndMakeVisible (samplesButton);
+
+    styleCaption (refStatus, 12.5f, false);
+    addAndMakeVisible (refStatus);
+    juce::ignoreUnused (who);
+#endif
 }
+
+#if WM_VARIANT >= 1
+void SlotPanel::refreshState()
+{
+    const bool on = processor.isSlotOn (slot);
+    onToggle.setToggleState (on, juce::dontSendNotification);
+
+    const float alpha = on ? 1.0f : 0.4f;
+    exciter.setAlpha (alpha);
+    exciterLabel.setAlpha (alpha);
+    for (auto* k : knobs)
+        k->setAlpha (alpha);
+    refToggle.setAlpha (alpha);
+    refMix.setAlpha (alpha);
+    refMixLabel.setAlpha (alpha);
+    samplesButton.setAlpha (alpha);
+    refStatus.setAlpha (alpha);
+
+    const auto info = processor.getReferenceInfo (slot);
+    const auto name = processor.getSlotName (slot);
+    juce::String text;
+    if (info.loading)
+        text = "Loading recordings...";
+    else if (info.numSamples == 0)
+        text = "No recordings in the " + (info.folder.isNotEmpty() ? info.folder : name) + " folder yet. Press Samples...";
+    else
+        text = juce::String (info.numSamples) + (info.numSamples == 1 ? " recording" : " recordings") + " loaded from the "
+               + info.folder + " folder" + (info.customFolder ? " (custom)" : "");
+    if (info.numSamples == 0 && ! info.loading && refToggle.getToggleState())
+        text += "  (model only)";
+    refStatus.setText (text, juce::dontSendNotification);
+    refStatus.setColour (juce::Label::textColourId, theme.text);
+    refMixLabel.setColour (juce::Label::textColourId, theme.text);
+}
+#endif
 
 void SlotPanel::paint (juce::Graphics& g)
 {
@@ -308,9 +377,16 @@ void SlotPanel::paint (juce::Graphics& g)
 
     g.setFont (uiFont (12.0f, true));
     g.setColour (theme.dimText);
+#if WM_VARIANT >= 1
+    const int rows[] = { 44, 152, 260, 368 };
+    const char* captions[] = { "BREATH & BORE", "TONE & BODY", "EXPRESSION", "REFERENCE" };
+    const int numRows = 4;
+#else
     const int rows[] = { 44, 152, 260 };
     const char* captions[] = { "BREATH & BORE", "TONE & BODY", "EXPRESSION" };
-    for (int i = 0; i < 3; ++i)
+    const int numRows = 3;
+#endif
+    for (int i = 0; i < numRows; ++i)
     {
         g.drawText (captions[i], 16, rows[i], 200, 14, juce::Justification::centredLeft);
         g.setColour (theme.panelEdge.withAlpha (0.6f));
@@ -338,6 +414,15 @@ void SlotPanel::resized()
         for (int k = 0; k < perRow[row] && index < knobs.size(); ++k, ++index)
             knobs[index]->setBounds (x0 + k * knobW, rowTop[row], knobW, knobH);
     }
+
+#if WM_VARIANT >= 1
+    onToggle.setBounds (16, 386, 140, 26);
+    refToggle.setBounds (166, 386, 110, 26);
+    samplesButton.setBounds (getWidth() - 126, 386, 110, 26);
+    refMixLabel.setBounds (16, 414, 64, 26);
+    refMix.setBounds (80, 414, getWidth() - 96, 26);
+    refStatus.setBounds (16, 444, getWidth() - 32, 20);
+#endif
 }
 
 //==============================================================================
@@ -359,7 +444,7 @@ public:
           keyboard (processor.keyboardState, juce::MidiKeyboardComponent::horizontalKeyboard)
     {
         // Header.
-        title.setText ("WIND MORPH", juce::dontSendNotification);
+        title.setText (juce::String (PluginConfig::displayName).toUpperCase(), juce::dontSendNotification);
         styleCaption (title, 26.0f, true);
         subtitle.setText ("physical-model winds, east & west", juce::dontSendNotification);
         styleCaption (subtitle, 13.0f, false);
@@ -439,6 +524,9 @@ public:
 
         addAndMakeVisible (slotA);
         addAndMakeVisible (slotB);
+#if WM_VARIANT >= 1
+        slotA.onSamplesMenu = slotB.onSamplesMenu = [this] (int s) { editor.showSamplesMenu (s); };
+#endif
 
         // Performance.
         playModeLabel.setText ("Play Mode", juce::dontSendNotification);
@@ -524,6 +612,12 @@ public:
         morphLabelA.setText ("A: " + processor.getSlotName (0), juce::dontSendNotification);
         morphLabelB.setText ("B: " + processor.getSlotName (1), juce::dontSendNotification);
         status.setText (editor.statusMessage, juce::dontSendNotification);
+#if WM_VARIANT >= 1
+        slotA.refreshState();
+        slotB.refreshState();
+        morph.setEnabled (processor.isSlotOn (0) && processor.isSlotOn (1));
+        morph.setAlpha (morph.isEnabled() ? 1.0f : 0.4f);
+#endif
         updateMorphReadout();
     }
 
@@ -532,6 +626,20 @@ public:
         const float m = processor.getHeardMorph();
         const int b = juce::roundToInt (m * 100.0f);
         const auto a = processor.getSlotName (0), bn = processor.getSlotName (1);
+#if WM_VARIANT >= 1
+        if (! processor.isSlotOn (1))
+        {
+            morphReadout.setText (a + " on its own", juce::dontSendNotification);
+            scope.repaint();
+            return;
+        }
+        if (! processor.isSlotOn (0))
+        {
+            morphReadout.setText (bn + " on its own", juce::dontSendNotification);
+            scope.repaint();
+            return;
+        }
+#endif
         morphReadout.setText ("MORPH   " + a + " " + juce::String (100 - b) + "%   " + bn + " " + juce::String (b) + "%",
                               juce::dontSendNotification);
         scope.repaint();
@@ -618,11 +726,12 @@ public:
 
         // Instrument panels.
         const int panelW = (baseWidth - 48) / 2;
-        slotA.setBounds (16, 254, panelW, 374);
-        slotB.setBounds (32 + panelW, 254, panelW, 374);
+        constexpr int extra = baseHeight - 790;   // the reference row in Wind Morph 2
+        slotA.setBounds (16, 254, panelW, 374 + extra);
+        slotB.setBounds (32 + panelW, 254, panelW, 374 + extra);
 
         // Performance.
-        perfArea = { 16, 638, baseWidth - 32, 96 };
+        perfArea = { 16, 638 + extra, baseWidth - 32, 96 };
         const int y = perfArea.getY() + 8, h = 88;
         int x = perfArea.getX() + 150;
         playModeLabel.setBounds (x, y + 6, 140, 16);
@@ -638,7 +747,7 @@ public:
         }
         status.setBounds (perfArea.getX() + 16, perfArea.getBottom() - 26, 130, 20);
 
-        keyboard.setBounds (16, 742, baseWidth - 32, 42);
+        keyboard.setBounds (16, 742 + extra, baseWidth - 32, 42);
         keyboard.setKeyWidth ((float) keyboard.getWidth() / 36.0f);   // C2 to C7 fills the width
     }
 
@@ -890,3 +999,46 @@ void WindMorphEditor::filesDropped (const juce::StringArray& files, int, int)
             return;
         }
 }
+
+#if WM_VARIANT >= 1
+void WindMorphEditor::showSamplesMenu (int slot)
+{
+    juce::PopupMenu menu;
+    const auto info = processor.getReferenceInfo (slot);
+    menu.addSectionHeader (processor.getSlotName (slot) + " recordings");
+    menu.addItem (1, "Choose a folder of recordings...");
+    menu.addItem (2, "Use the default folder", info.customFolder);
+    menu.addItem (3, "Reload recordings");
+    menu.addItem (4, "Open the samples folder");
+
+    menu.showMenuAsync (juce::PopupMenu::Options(),
+                        [safeThis = juce::Component::SafePointer<WindMorphEditor> (this), slot] (int result)
+                        {
+                            if (safeThis == nullptr || result == 0)
+                                return;
+                            auto& proc = safeThis->processor;
+                            if (result == 1)
+                            {
+                                const auto start = proc.getReferenceFolder (slot);
+                                start.createDirectory();
+                                safeThis->fileChooser = std::make_unique<juce::FileChooser> ("Choose the folder of recordings", start);
+                                safeThis->fileChooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectDirectories,
+                                                                    [safeThis, slot] (const juce::FileChooser& fc)
+                                                                    {
+                                                                        if (safeThis != nullptr && fc.getResult() != juce::File())
+                                                                            safeThis->processor.setReferenceFolder (slot, fc.getResult());
+                                                                    });
+                            }
+                            else if (result == 2)
+                                proc.setReferenceFolder (slot, juce::File());
+                            else if (result == 3)
+                                proc.reloadReference (slot, true);
+                            else if (result == 4)
+                            {
+                                WindMorphProcessor::getSamplesRoot().createDirectory();
+                                proc.getReferenceFolder (slot).createDirectory();
+                                proc.getReferenceFolder (slot).startAsProcess();
+                            }
+                        });
+}
+#endif

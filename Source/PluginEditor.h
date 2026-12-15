@@ -68,6 +68,21 @@ public:
     void resized() override;
     void setTheme (const Theme& th) { theme = th; repaint(); }
 
+#if WM_VARIANT >= 1
+    /** Keeps the on/off state, dimming and recordings status up to date. */
+    void refreshState();
+
+    /** Called when the Samples button is pressed. */
+    std::function<void (int)> onSamplesMenu;
+
+    juce::ToggleButton onToggle, refToggle;
+    juce::Slider refMix;
+    juce::TextButton samplesButton;
+    juce::Label refStatus, refMixLabel;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> refToggleAttachment;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> refMixAttachment;
+#endif
+
 private:
     WindMorphProcessor& processor;
     int slot;
@@ -93,7 +108,7 @@ public:
     bool isInterestedInFileDrag (const juce::StringArray&) override;
     void filesDropped (const juce::StringArray&, int, int) override;
 
-    static constexpr int baseWidth = 1180, baseHeight = 790;
+    static constexpr int baseWidth = 1180, baseHeight = WM_VARIANT >= 1 ? 886 : 790;
 
     /** For tests: switch skins without the button. */
     void setDarkMode (bool);
@@ -110,6 +125,9 @@ private:
     void chooseSavePatch();
     void chooseLoadPatch();
     void loadPatchFile (const juce::File&);
+#if WM_VARIANT >= 1
+    void showSamplesMenu (int slot);
+#endif
     static juce::File getPatchFolder();
     juce::Array<juce::File> findUserPatches() const;
 

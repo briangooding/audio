@@ -2,6 +2,7 @@
 
 #include <juce_audio_utils/juce_audio_utils.h>
 #include "WindModel.h"
+#include "PluginConfig.h"
 #include "Instruments.h"
 
 /** One instrument slot's parameter IDs are this prefix plus the suffixes below. */
@@ -20,7 +21,7 @@ class WindMorphProcessor final : public juce::AudioProcessor,
 {
 public:
     WindMorphProcessor();
-    ~WindMorphProcessor() override = default;
+    ~WindMorphProcessor() override;
 
     //==========================================================================
     void prepareToPlay (double sampleRate, int samplesPerBlock) override;
@@ -89,6 +90,40 @@ public:
     /** Copies the most recent output into `dest` (oldest first), for the scope. */
     void copyScope (float* dest, int numSamples) const noexcept;
 
+#if WM_VARIANT >= 1
+    //==========================================================================
+    // Wind Morph 2: reference recordings and instrument on/off.
+
+    /** True if the instrument is switched on (at least one always is). */
+    bool isSlotOn (int slot) const;
+
+    /** Switches an instrument on or off. Switching one off turns the other on if it was off. */
+    void setSlotOn (int slot, bool on);
+
+    struct ReferenceInfo
+    {
+        int numSamples = 0;
+        bool loading = false;
+        juce::String folder;       // the folder the recordings come from
+        bool customFolder = false;
+    };
+    ReferenceInfo getReferenceInfo (int slot) const;
+
+    /** The folder holding all recordings: Documents/Wind Morph Samples. A
+        subfolder named after the instrument (Dizi, Duduk, ...) is used for it. */
+    static juce::File getSamplesRoot();
+    juce::File getReferenceFolder (int slot) const;
+
+    /** Uses this folder for the slot instead of the default one (empty = default). */
+    void setReferenceFolder (int slot, const juce::File&);
+
+    /** Reads the slot's recordings again, e.g. after adding files. */
+    void reloadReference (int slot, bool force = false);
+
+    /** For tests: waits until no recordings are loading. */
+    bool waitForReferences (int timeoutMs);
+#endif
+
     juce::MidiKeyboardState keyboardState;
     juce::AudioProcessorValueTreeState apvts;
 
@@ -104,6 +139,25 @@ private:
 
     wm::WindEngine engine;
     juce::Reverb reverb;
+
+#if WM_VARIANT >= 1
+    struct ReferenceSlot
+    {
+        std::shared_ptr<const wm::SampleBank> current, previous;   // kept a generation back: the audio thread may still be reading
+        std::atomic<const wm::SampleBank*> pointer { nullptr };
+        std::atomic<int> generation { 0 };
+        std::atomic<bool> loading { false };
+        std::atomic<int> count { 0 };
+        juce::String loadedKey;
+        juce::String folderPath;
+    };
+    std::array<ReferenceSlot, 2> references;
+    std::array<std::atomic<float>*, 2> slotOnParam {}, refOnParam {}, refMixParam {};
+    juce::CriticalSection referenceLock;
+    juce::ThreadPool referencePool { 1 };
+    std::atomic<bool> shuttingDown { false };
+    void loadReferenceNow (int slot, int generation, juce::File folder, wm::InstrumentParams params);
+#endif
     juce::HeapBlock<float> mono;
     int monoSize = 0;
     float modWheel = 0.0f, smoothedGain = 1.0f;

@@ -363,6 +363,108 @@ namespace
         proc.setDarkMode (false);
     }
 
+
+#if WM_VARIANT >= 1
+    //==========================================================================
+    /** A made-up "recording": a steady note with a breathy attack, written as a WAV. */
+    void writeTestRecording (const juce::File& file, double hz, double sr)
+    {
+        juce::AudioBuffer<float> b (1, (int) (sr * 1.8));
+        for (int i = 0; i < b.getNumSamples(); ++i)
+        {
+            const double t = i / sr;
+            const double env = juce::jmin (1.0, t / 0.06) * (t > 1.6 ? (1.8 - t) / 0.2 : 1.0);
+            double v = 0.0;
+            for (int h = 1; h <= 7; ++h)
+                v += std::sin (2.0 * juce::MathConstants<double>::pi * hz * h * t) / h;
+            b.setSample (0, i, (float) (0.3 * env * v * (1.0 + 0.02 * std::sin (2.0 * juce::MathConstants<double>::pi * 5.0 * t))));
+        }
+        writeWav (file, b, sr);
+    }
+
+    void testVersion2()
+    {
+        std::cout << "Wind Morph 2: instruments on and off, reference recordings" << std::endl;
+        const double sr = 48000.0;
+
+        // Switching an instrument off plays the other one alone, whatever the morph is.
+        {
+            WindMorphProcessor proc;
+            proc.setRateAndBufferSizeDetails (sr, 256);
+            proc.prepareToPlay (sr, 256);
+            proc.loadFactoryPatch (23);   // Dizi to Xiao
+            proc.apvts.getParameter ("morph")->setValueNotifyingHost (0.8f);
+            proc.apvts.getParameter ("morphWheel")->setValueNotifyingHost (0.5f);   // 0.0 in -1..1
+
+            auto settle = [&proc] { juce::AudioBuffer<float> t (2, 256); juce::MidiBuffer m; for (int i = 0; i < 120; ++i) proc.processBlock (t, m); };
+            proc.setSlotOn (1, false);
+            settle();
+            check (proc.getHeardMorph() < 0.01f && ! proc.isSlotOn (1) && proc.isSlotOn (0), "with B off the sound is A alone, whatever the morph says");
+            proc.setSlotOn (0, false);   // A is the only one on, so switching it off turns B on
+            settle();
+            check (proc.isSlotOn (1) && ! proc.isSlotOn (0) && proc.getHeardMorph() > 0.99f, "switching off the only instrument that is on turns the other on; the sound is B alone");
+            auto out = play (proc, sr, { { 0.0, 0.8, 74, 0.8 } }, 1.2);
+            check (out.getRMSLevel (0, (int) (sr * 0.3), (int) (sr * 0.4)) > 0.02f, "B on its own sounds");
+
+            // A patch from Wind Morph 1 knows nothing of the switches, so it turns both on.
+            const auto old = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("v1-patch.wmpatch");
+            old.replaceWithText ("<WindMorphPatch version=\"1\" instrumentA=\"Dizi\" instrumentB=\"Xiao\"/>");
+            check (proc.loadPatch (old) && proc.isSlotOn (0) && proc.isSlotOn (1), "a Wind Morph 1 patch loads and turns both instruments on");
+            old.deleteFile();
+        }
+
+        // Reference recordings.
+        {
+            const auto folder = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("wm-test-recordings");
+            folder.deleteRecursively();
+            folder.createDirectory();
+            writeTestRecording (folder.getChildFile ("Test_C4.wav"), midiHz (60), sr);
+            writeTestRecording (folder.getChildFile ("Test_G4.wav"), midiHz (67), 44100.0);
+            folder.getChildFile ("notes.txt").replaceWithText ("not audio");
+
+            WindMorphProcessor proc;
+            proc.setRateAndBufferSizeDetails (sr, 256);
+            proc.prepareToPlay (sr, 256);
+            proc.loadFactoryPatch (0);   // Dizi
+            proc.setReferenceFolder (0, folder);
+            check (proc.waitForReferences (20000), "recordings finish loading");
+            const auto info = proc.getReferenceInfo (0);
+            check (info.numSamples == 2 && info.customFolder, "two recordings found; the text file is ignored");
+
+            auto level = [&] (float on, float mix, int note)
+            {
+                proc.apvts.getParameter ("a_refOn")->setValueNotifyingHost (on);
+                proc.apvts.getParameter ("a_refMix")->setValueNotifyingHost (mix);
+                auto out = play (proc, sr, { { 0.0, 1.6, (double) note, 0.8 } }, 2.2);
+                std::vector<float> x ((size_t) out.getNumSamples());
+                for (int i = 0; i < out.getNumSamples(); ++i) x[(size_t) i] = out.getSample (0, i);
+                return std::make_pair (rmsOf (x, (int) (sr * 0.9), (int) (sr * 0.5)), x);
+            };
+
+            level (0.0f, 1.0f, 62);   // the model learns each note's tuning on first play; start from there
+            const auto model = level (0.0f, 1.0f, 62);
+            const auto ref = level (1.0f, 1.0f, 62);
+            const auto half = level (1.0f, 0.5f, 62);
+            const auto off = level (0.0f, 1.0f, 62);
+            std::cout << "        model " << juce::String (model.first, 3) << "  recordings only " << juce::String (ref.first, 3)
+                      << "  half and half " << juce::String (half.first, 3) << std::endl;
+            check (ref.first > 0.02 && ref.first > model.first * 0.4 && ref.first < model.first * 2.5, "recordings alone sound, at about the model's loudness");
+            check (half.first > model.first * 0.6 && half.first < model.first * 1.8, "blending both doesn't dip or jump in level");
+            std::cout << "        Reference off again " << juce::String (off.first, 3) << std::endl;
+            check (std::abs (off.first - model.first) < 0.05 * model.first, "Reference off is the model alone");
+            const double hz = detectPitch (ref.second, (int) (sr * 1.0), sr, midiHz (62));
+            check (std::abs (1200.0 * std::log2 (hz / midiHz (62))) < 10.0, "a recording plays in tune on a note it wasn't recorded at");
+
+            // Changing the instrument looks in that instrument's own folder.
+            proc.setReferenceFolder (0, juce::File());
+            proc.loadInstrument (0, wm::findInstrument ("Duduk"));
+            check (proc.waitForReferences (20000) && proc.getReferenceInfo (0).numSamples == 0 && ! proc.getReferenceInfo (0).customFolder,
+                   "back on the default folder, an instrument with no recordings stays on the model");
+            folder.deleteRecursively();
+        }
+    }
+#endif
+
     void testEditor (const juce::File& outDir)
     {
         std::cout << "Editor" << std::endl;
@@ -409,6 +511,9 @@ int main (int argc, char* argv[])
     testMorphs();
     testProcessor (outDir);
     testPatchesAndState();
+#if WM_VARIANT >= 1
+    testVersion2();
+#endif
     testEditor (outDir);
 
     std::cout << (failures == 0 ? "ALL OK" : juce::String (failures) + " FAILED") << std::endl;

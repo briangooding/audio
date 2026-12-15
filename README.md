@@ -122,12 +122,74 @@ in the last skin you picked. The window can be resized; it keeps its shape.
 
 ![Dark skin](docs/editor-dark.png)
 
+## Versions
+
+Each new version is a separate plugin with its own name and IDs, so a project
+that uses an older one keeps loading it and sounding the same.
+
+| Version | Plugin | What it adds |
+| --- | --- | --- |
+| 1 | Wind Morph | Two instruments, morph, 33 factory patches, saved patches, two skins |
+| 2 | Wind Morph 2 | Switch either instrument off; reference recordings of real instruments, blended with or instead of the model; more realistic breath, pitch and body |
+
+Wind Morph 2 plays alongside version 1: both can be installed at once. Patches
+saved in version 1 open in version 2 (both instruments switched on); a version 2
+patch opens in version 1 with the new settings ignored.
+
+### Wind Morph 2
+
+**Instrument on.** Each instrument card has an *Instrument on* switch. Turn B
+off and you hear A alone, whatever the morph slider says (and the other way
+round). The unused instrument's controls dim and the morph slider is disabled.
+At least one instrument always stays on. This is the way to hear a dizi, xiao or
+duduk at full fidelity: the single model, with no second instrument or crossfade
+anywhere in the path.
+
+**Reference recordings.** Wind Morph 2 can play recordings of real instruments
+next to the model, as a reference or as part of the sound:
+
+- Put recordings in `Documents/Wind Morph Samples/<Instrument>/`. The plugin
+  makes these folders, one per instrument (`Dizi`, `Duduk`, `Xiao`, ...), the
+  first time it runs, with a `READ ME.txt`.
+- One steady note per file (WAV, AIFF, FLAC or OGG). Put the note at the end of
+  the file name (`Dizi_C5.wav`, `Duduk A#3.wav`; C4 is middle C). A file without
+  a note in its name has its pitch measured. Files with a note name are also
+  checked against the audio, so a slightly out-of-tune recording still plays in
+  tune.
+- Choosing an instrument loads its folder. *Samples...* picks a different folder,
+  reloads after you add files, or opens the folder.
+- *Reference* switches the recordings on or off for that instrument; *Ref Mix*
+  blends from the model (left) to the recordings (right). Halfway you hear both.
+  With Reference off, or no recordings found, you hear the model alone.
+- Each note plays the nearest recording, from its real attack, then loops its
+  steady part seamlessly (a whole number of periods, with a cross-fade at the
+  join) and is re-pitched to the note played. More notes across the range sound
+  more natural, as each recording is shifted less.
+- The recordings follow your playing like the model does: breath level from
+  velocity or a breath controller, release, pitch bend, glide and legato. Vibrato
+  in the instrument settings is applied to them as well, so lower it if the
+  recording has vibrato of its own.
+- Levels are matched to the model when a folder loads, so the blend doesn't jump
+  in volume. When blended, the recording is kept in step with the model's
+  fundamental so the two never cancel.
+
+**More realistic breath, pitch and body.** In Wind Morph 2 the breath wavers a
+little the way a person's does; blowing harder sharpens the pitch (most on jet
+instruments); each note starts with a slight pitch overshoot and level
+difference; moving between notes in a slur dips the air briefly with a touch of
+noise; and each instrument family gains the resonances a bare tube lacks (the
+flute's singing band, the reed's nasal pair, the horn's bell). These were tuned
+by ear and by measurement against the model's own behaviour (tuning, level and
+smooth morphs are tested), not against real recordings. Reference recordings
+are the way to hold the model up to the real thing and judge it.
+
 ## Getting the plugin
 
 Every push that changes this folder builds Wind Morph for Windows: open the
 latest **Wind Morph** run under the repository's **Actions** tab and download
-`WindMorph-Windows`. It contains `Wind Morph.vst3`, the standalone
-`Wind Morph.exe`, and a `Demos` folder with recordings of the instruments and
+`WindMorph2-Windows` (the newest version only; earlier builds stay available in
+older runs). It contains `Wind Morph 2.vst3`, the standalone
+`Wind Morph 2.exe`, and a `Demos` folder with recordings of the instruments and
 morphs made by the test run. Copy the `.vst3` to:
 
 `C:\Program Files\Common Files\VST3`, then rescan plugins in your DAW. The
@@ -142,21 +204,25 @@ GCC/Clang). JUCE 8 is downloaded during configuration.
     cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
     cmake --build build --config Release
 
-The plugin ends up in `build/WindMorph_artefacts/Release/VST3` (on macOS an
+This builds every version (`WindMorph`, `WindMorph2`). Add `--target
+WindMorph2_VST3` to build just the newest. The plugin ends up in
+`build/WindMorph2_artefacts/Release/VST3` (on macOS an
 AU is built too). Linux also needs the development packages for ALSA, X11
 (Xext, Xrandr, Xinerama, Xcursor, Xcomposite), FreeType and Fontconfig.
 
 ### Tests
 
-    build/WindMorphRenderTest_artefacts/Release/WindMorphRenderTest [output-dir]
-    build/WindMorphHostCheck_artefacts/Release/WindMorphHostCheck "build/WindMorph_artefacts/Release/VST3/Wind Morph.vst3"
+    build/WindMorph2RenderTest_artefacts/Release/WindMorph2RenderTest [output-dir]
+    build/WindMorph2HostCheck_artefacts/Release/WindMorph2HostCheck "build/WindMorph2_artefacts/Release/VST3/Wind Morph 2.vst3"
 
 The render test plays every instrument across its range and checks its pitch
 (within 12 cents) and level. It also sweeps every Morphs patch from A to B
 and back during a held note, checking for dips (under 9 dB overall) and
 jumps (under 3 dB per 40 ms). It plays every factory patch through the
 plugin, checks headroom, legato and the mod wheel, saves and reloads a patch
-and the project state, and draws both skins. Given an output directory it
+and the project state, checks Wind Morph 2's instrument switches and reference
+recordings (a made-up recording is loaded, played at other pitches, blended and
+checked for level and tuning), and draws both skins. Given an output directory it
 writes demo recordings and screenshots there. The host check loads the built
 VST3 through a VST3 host and plays a note.
 
@@ -170,8 +236,9 @@ cracked attack can still happen.
 
 ## Layout
 
-- `Source/WindModel.*`: the physical models, voices, intonation and morph
-  (no JUCE, so it can be tested on its own)
+- `Source/PluginConfig.h`: which version the sources build (`WM_VARIANT`)
+- `Source/WindModel.*`: the physical models, voices, intonation, morph and the
+  reference-recording player (no JUCE, so it can be tested on its own)
 - `Source/Instruments.*`: the instrument library and factory patches
 - `Source/PluginProcessor.*`: parameters, MIDI, reverb, patches, state
 - `Source/PluginEditor.*`: the interface and the two skins

@@ -1,5 +1,6 @@
 #include "PluginProcessor.h"
 #include "PluginEditor.h"
+#include <regex>
 
 namespace
 {
@@ -8,6 +9,7 @@ namespace
     const juce::Identifier patchNameProperty ("patchName");
     const juce::Identifier darkModeProperty ("darkMode");
     const juce::Identifier tooltipsProperty ("tooltips");
+    const juce::Identifier refFolderAProperty ("refFolderA"), refFolderBProperty ("refFolderB");
 
     const juce::Identifier slotNameProperty (int slot) { return slot == 0 ? slotANameProperty : slotBNameProperty; }
 
@@ -120,6 +122,14 @@ juce::AudioProcessorValueTreeState::ParameterLayout WindMorphProcessor::createPa
                 juce::AudioParameterFloatAttributes().withStringFromValueFunction (
                     [unit] (float v, int) { return formatValue (v, unit); })));
         }
+#if WM_VARIANT >= 1
+        group->addChild (std::make_unique<juce::AudioParameterBool> (juce::ParameterID (prefix + "on", version), slotName + "On", true));
+        group->addChild (std::make_unique<juce::AudioParameterBool> (juce::ParameterID (prefix + "refOn", version), slotName + "Reference On", false));
+        group->addChild (std::make_unique<juce::AudioParameterFloat> (
+            juce::ParameterID (prefix + "refMix", version), slotName + "Reference Mix", juce::NormalisableRange<float> (0.0f, 1.0f), 0.5f,
+            juce::AudioParameterFloatAttributes().withStringFromValueFunction (
+                [] (float v, int) { return juce::String (juce::roundToInt (v * 100.0f)) + "%"; })));
+#endif
         layout.add (std::move (group));
     }
 
@@ -158,7 +168,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout WindMorphProcessor::createPa
 //==============================================================================
 WindMorphProcessor::WindMorphProcessor()
     : AudioProcessor (BusesProperties().withOutput ("Output", juce::AudioChannelSet::stereo(), true)),
-      apvts (*this, nullptr, "WindMorph", createParameterLayout())
+      apvts (*this, nullptr, PluginConfig::stateType, createParameterLayout())
 {
     for (int slot = 0; slot < 2; ++slot)
         for (const auto& p : slotParams())
@@ -175,11 +185,28 @@ WindMorphProcessor::WindMorphProcessor()
     verbSizeParam = apvts.getRawParameterValue (id::verbSize);
     gainParam     = apvts.getRawParameterValue (id::gain);
 
+#if WM_VARIANT >= 1
+    for (int slot = 0; slot < 2; ++slot)
+    {
+        slotOnParam[(size_t) slot] = apvts.getRawParameterValue (slotPrefix (slot) + "on");
+        refOnParam[(size_t) slot]  = apvts.getRawParameterValue (slotPrefix (slot) + "refOn");
+        refMixParam[(size_t) slot] = apvts.getRawParameterValue (slotPrefix (slot) + "refMix");
+    }
+#endif
+
     // A new instance opens on the first factory patch, in the skin last chosen.
     loadFactoryPatch (0);
     if (auto prefs = openPreferences())
         apvts.state.setProperty (darkModeProperty, prefs->getBoolValue ("darkMode", false), nullptr);
     apvts.state.setProperty (tooltipsProperty, true, nullptr);
+}
+
+WindMorphProcessor::~WindMorphProcessor()
+{
+#if WM_VARIANT >= 1
+    shuttingDown = true;
+    referencePool.removeAllJobs (true, 10000);
+#endif
 }
 
 bool WindMorphProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
@@ -256,6 +283,9 @@ void WindMorphProcessor::loadInstrument (int slot, int libraryIndex)
 
     setSlot (slot, lib[(size_t) libraryIndex].params);
     apvts.state.setProperty (slotNameProperty (slot), lib[(size_t) libraryIndex].name, nullptr);
+#if WM_VARIANT >= 1
+    reloadReference (slot);
+#endif
     sendChangeMessage();
 }
 
@@ -317,6 +347,10 @@ void WindMorphProcessor::loadFactoryPatch (int index)
     setParam (id::glide, fp.glideMs);
     setParam (id::verbMix, fp.reverbMix);
     setParam (id::verbSize, fp.reverbSize);
+#if WM_VARIANT >= 1
+    setParam ("a_on", 1.0f);
+    setParam ("b_on", 1.0f);
+#endif
     apvts.state.setProperty (patchNameProperty, fp.name, nullptr);
     sendChangeMessage();
 }
@@ -357,12 +391,21 @@ bool WindMorphProcessor::savePatch (const juce::File& file)
 
 void WindMorphProcessor::applyPatchTree (const juce::ValueTree& patch)
 {
+#if WM_VARIANT >= 1
+    // A patch from Wind Morph 1 knows nothing of these.
+    setParam ("a_on", 1.0f);
+    setParam ("b_on", 1.0f);
+#endif
     for (const auto& v : patch)
         if (v.hasType ("PARAM"))
             setParam (v["id"].toString(), (float) v["value"]);
 
     apvts.state.setProperty (slotANameProperty, patch["instrumentA"].toString(), nullptr);
     apvts.state.setProperty (slotBNameProperty, patch["instrumentB"].toString(), nullptr);
+#if WM_VARIANT >= 1
+    reloadReference (0);
+    reloadReference (1);
+#endif
 }
 
 bool WindMorphProcessor::loadPatch (const juce::File& file)
@@ -420,6 +463,10 @@ void WindMorphProcessor::setStateInformation (const void* data, int size)
         if (state.hasType (apvts.state.getType()))
         {
             apvts.replaceState (state);
+#if WM_VARIANT >= 1
+            reloadReference (0);
+            reloadReference (1);
+#endif
             sendChangeMessage();
         }
     }
@@ -476,6 +523,13 @@ void WindMorphProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::M
     perf.breathSource = (wm::BreathSource) juce::jlimit (0, 3, juce::roundToInt (sourceParam->load()));
     perf.velocitySens = velParam->load();
     perf.bendRange = bendParam->load();
+#if WM_VARIANT >= 1
+    perf.enhanced = true;
+    engine.setSlotsEnabled (slotOnParam[0]->load() > 0.5f, slotOnParam[1]->load() > 0.5f);
+    for (int slot = 0; slot < 2; ++slot)
+        engine.setReference (slot, references[(size_t) slot].pointer.load (std::memory_order_acquire),
+                             refOnParam[(size_t) slot]->load() > 0.5f ? refMixParam[(size_t) slot]->load() : 0.0f);
+#endif
     engine.setPerformance (perf);
     engine.setInstruments (readSlot (0), readSlot (1));
 
@@ -563,3 +617,205 @@ juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter()
 {
     return new WindMorphProcessor();
 }
+
+//==============================================================================
+#if WM_VARIANT >= 1
+
+bool WindMorphProcessor::isSlotOn (int slot) const
+{
+    const bool a = slotOnParam[0]->load() > 0.5f, b = slotOnParam[1]->load() > 0.5f;
+    return slot == 0 ? (a || ! b) : (b || ! a);   // at least one stays on
+}
+
+void WindMorphProcessor::setSlotOn (int slot, bool on)
+{
+    setParam (slotPrefix (slot) + "on", on ? 1.0f : 0.0f);
+    if (! on)
+        setParam (slotPrefix (1 - slot) + "on", 1.0f);
+}
+
+juce::File WindMorphProcessor::getSamplesRoot()
+{
+    return juce::File::getSpecialLocation (juce::File::userDocumentsDirectory).getChildFile ("Wind Morph Samples");
+}
+
+juce::File WindMorphProcessor::getReferenceFolder (int slot) const
+{
+    const auto custom = apvts.state.getProperty (slot == 0 ? refFolderAProperty : refFolderBProperty).toString();
+    if (custom.isNotEmpty())
+        return juce::File (custom);
+
+    const auto name = getSlotName (slot);
+    return getSamplesRoot().getChildFile (name.isNotEmpty() ? name : juce::String ("Unnamed"));
+}
+
+void WindMorphProcessor::setReferenceFolder (int slot, const juce::File& folder)
+{
+    apvts.state.setProperty (slot == 0 ? refFolderAProperty : refFolderBProperty,
+                             folder == juce::File() ? juce::String() : folder.getFullPathName(), nullptr);
+    reloadReference (slot);
+    sendChangeMessage();
+}
+
+WindMorphProcessor::ReferenceInfo WindMorphProcessor::getReferenceInfo (int slot) const
+{
+    const auto& r = references[(size_t) slot];
+    ReferenceInfo info;
+    info.numSamples = r.count.load();
+    info.loading = r.loading.load();
+    const auto folder = getReferenceFolder (slot);
+    info.folder = folder.getFileName();
+    info.customFolder = apvts.state.getProperty (slot == 0 ? refFolderAProperty : refFolderBProperty).toString().isNotEmpty();
+    return info;
+}
+
+void WindMorphProcessor::reloadReference (int slot, bool force)
+{
+    auto& r = references[(size_t) slot];
+    const auto folder = getReferenceFolder (slot);
+    const auto key = folder.getFullPathName();
+    if (! force && key == r.loadedKey)
+        return;
+
+    r.loadedKey = key;
+    const int generation = ++r.generation;
+    r.loading = true;
+    const auto params = readSlot (slot);
+    referencePool.addJob ([this, slot, generation, folder, params] { loadReferenceNow (slot, generation, folder, params); });
+}
+
+bool WindMorphProcessor::waitForReferences (int timeoutMs)
+{
+    const auto end = juce::Time::getMillisecondCounter() + (juce::uint32) timeoutMs;
+    while (references[0].loading || references[1].loading)
+    {
+        if (juce::Time::getMillisecondCounter() > end)
+            return false;
+        juce::Thread::sleep (10);
+    }
+    return true;
+}
+
+namespace
+{
+    /** A note name at the end of a file name ("Dizi_C5", "duduk-A#3 soft") as a MIDI note, or -1.
+        C4 is middle C (60), the same names the instrument ranges use. */
+    float noteFromFileName (const juce::String& name)
+    {
+        static const std::regex pattern ("(?:^|[^A-Za-z])([A-Ga-g])([#bs]?)(-?[0-9])(?![0-9])");
+        const std::string text = name.toStdString();
+        float found = -1.0f;
+        for (auto it = std::sregex_iterator (text.begin(), text.end(), pattern); it != std::sregex_iterator(); ++it)
+        {
+            static const int semis[] = { 9, 11, 0, 2, 4, 5, 7 };   // A B C D E F G
+            const int letter = std::toupper ((*it)[1].str()[0]) - 'A';
+            int note = semis[letter];
+            const auto acc = (*it)[2].str();
+            if (acc == "#" || acc == "s") ++note;
+            else if (acc == "b")          --note;
+            const int octave = std::stoi ((*it)[3].str());
+            found = (float) (12 * (octave + 1) + note);
+        }
+        return found;
+    }
+
+    void writeSamplesReadme (const juce::File& root)
+    {
+        const auto readme = root.getChildFile ("READ ME.txt");
+        if (readme.existsAsFile())
+            return;
+
+        juce::String text;
+        text << "Wind Morph 2 reference recordings\n\n"
+             << "Put recordings of the real instrument in the folder named after it, for example\n"
+             << "  Dizi/Dizi_C5.wav   Dizi/Dizi_G5.wav   Duduk/Duduk_A3.wav\n\n"
+             << "- One steady, sustained note per file, mono or stereo, WAV, AIFF, FLAC or OGG.\n"
+             << "- Put the note at the end of the file name (C5, A#3, Db4; C4 is middle C). A file\n"
+             << "  with no note in its name has its pitch measured instead.\n"
+             << "- Several notes across the range sound best: each note plays the nearest recording.\n"
+             << "- Only use recordings you have the right to use.\n"
+             << "- In the plugin, press Reference On for that instrument, then blend it with Ref Mix.\n"
+             << "  Use the Samples button to pick a different folder or reload after adding files.\n";
+        readme.replaceWithText (text);
+    }
+}
+
+void WindMorphProcessor::loadReferenceNow (int slot, int generation, juce::File folder, wm::InstrumentParams params)
+{
+    auto& r = references[(size_t) slot];
+
+    // Make the folders on first use so there is somewhere obvious to put recordings.
+    if (folder.getParentDirectory() == getSamplesRoot())
+    {
+        getSamplesRoot().createDirectory();
+        writeSamplesReadme (getSamplesRoot());
+        for (const auto& inst : wm::instrumentLibrary())
+            getSamplesRoot().getChildFile (inst.name).createDirectory();
+    }
+
+    auto bank = std::make_shared<wm::SampleBank>();
+
+    juce::AudioFormatManager formats;
+    formats.registerBasicFormats();
+
+    auto files = folder.findChildFiles (juce::File::findFiles, false);
+    std::sort (files.begin(), files.end(), [] (const juce::File& a, const juce::File& b)
+               { return a.getFileName().compareNatural (b.getFileName()) < 0; });
+
+    for (const auto& file : files)
+    {
+        if (shuttingDown || r.generation.load() != generation)
+            return;
+        if ((int) bank->samples.size() >= 64 || file.getFileName().startsWithChar ('.'))
+            continue;
+
+        std::unique_ptr<juce::AudioFormatReader> reader (formats.createReaderFor (file));
+        if (reader == nullptr || reader->lengthInSamples < 2048 || reader->sampleRate < 8000.0)
+            continue;
+
+        const int length = (int) std::min<juce::int64> (reader->lengthInSamples, (juce::int64) (reader->sampleRate * 12.0));
+        juce::AudioBuffer<float> buffer ((int) std::min<unsigned> (reader->numChannels, 2u), length);
+        reader->read (&buffer, 0, length, 0, true, true);
+
+        std::vector<float> mixdown ((size_t) length, 0.0f);
+        for (int ch = 0; ch < buffer.getNumChannels(); ++ch)
+            for (int i = 0; i < length; ++i)
+                mixdown[(size_t) i] += buffer.getSample (ch, i) / (float) buffer.getNumChannels();
+
+        // Skip leading silence so every note starts at its attack.
+        size_t first = 0;
+        while (first < mixdown.size() && std::abs (mixdown[first]) < 0.003f)
+            ++first;
+        if (first > 0 && first < mixdown.size() - 2048)
+            mixdown.erase (mixdown.begin(), mixdown.begin() + (long) first);
+
+        bank->samples.push_back (wm::makeSample (std::move (mixdown), reader->sampleRate, noteFromFileName (file.getFileNameWithoutExtension())));
+    }
+
+    // Match the recordings' loudness to the model, so blending never jumps in level.
+    if (! bank->empty())
+    {
+        float rootSum = 0.0f;
+        for (const auto& s : bank->samples)
+            rootSum += s.rootNote;
+        const int note = juce::jlimit (24, 100, juce::roundToInt (rootSum / (float) bank->samples.size()));
+        const float modelRms = wm::measureModelRms (params, note, 48000.0, true);
+        const float sampleRms = wm::steadyRms (*bank);
+        bank->gain = sampleRms > 1.0e-6f ? juce::jlimit (0.05f, 20.0f, modelRms / sampleRms) : 1.0f;
+    }
+
+    if (shuttingDown || r.generation.load() != generation)
+        return;
+
+    {
+        const juce::ScopedLock lock (referenceLock);
+        r.previous = std::move (r.current);   // the audio thread may still be using it for one more block
+        r.current = bank;
+        r.count = (int) bank->samples.size();
+        r.pointer.store (bank.get(), std::memory_order_release);
+    }
+    r.loading = false;
+    sendChangeMessage();
+}
+
+#endif

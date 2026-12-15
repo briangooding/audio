@@ -1,4 +1,5 @@
 #include "WindModel.h"
+#include <memory>
 
 namespace wm
 {
@@ -257,6 +258,8 @@ void WindVoice::prepare (double sampleRate, uint32_t seed)
 
     for (auto& t : intonation)
         t.prepare (sr);
+    for (auto& t : refPhase)
+        t.prepare (sr);
 
     buzzHP.setHighPass (sr, 1100.0, 0.7);
     buzzBP.setBandPass (sr, 3600.0, 0.9);
@@ -280,6 +283,15 @@ void WindVoice::reset()
     jetLoss.reset(); jetDC.reset(); reedLoss.reset(); reedDC.reset();
     lipFilter.reset(); lipLoss.reset(); lipDC.reset();
     buzzHP.reset(); buzzBP.reset(); body.reset(); airBP.reset(); outLP.reset(); outDC.reset();
+    formJet.reset(); formReed1.reset(); formReed2.reset(); formLip.reset();
+    refEnv = 0.0f; modelGain = 1.0f;
+    refTrim.fill (0.0f);
+    for (auto& t : refPhase) t.reset (0.0f);
+    for (auto& r : ref) { r.sample = nullptr; r.pos = 0.0; r.fade = 1.0f; }
+    refRestart = false;
+    breathWob = wobTarget = onsetCents = dip = 0.0f;
+    wobTimer = 0.0f;
+    noteBreath = 1.0f;
 }
 
 void WindVoice::noteOn (int newNote, float vel)
@@ -301,6 +313,15 @@ void WindVoice::noteOn (int newNote, float vel)
     scoopDecay = 1.0f;
     if (! wasSounding)
         vibPhase = 0.0f;
+
+    refRestart = true;
+    if (enhanced)
+    {
+        // No two breaths are the same: a little pitch overshoot and level difference per note.
+        onsetCents = noise.next() * 6.0f;
+        noteBreath = 1.0f + noise.next() * 0.04f;
+        dip = 0.0f;
+    }
 }
 
 void WindVoice::slideTo (int newNote, float vel)
@@ -317,7 +338,9 @@ void WindVoice::slideTo (int newNote, float vel)
     gate = true;
     fresh = true;
     silentTime = 0.0f;
-    chiffEnv = std::max (chiffEnv, 0.2f);   // a slurred note has just a hint of articulation
+    chiffEnv = std::max (chiffEnv, enhanced ? 0.35f : 0.2f);   // a slurred note has just a hint of articulation
+    if (enhanced)
+        dip = 1.0f;                                              // the air dips as the fingers move
 }
 
 void WindVoice::updateCoefficients (const ControlFrame& c) noexcept
@@ -398,6 +421,16 @@ void WindVoice::updateCoefficients (const ControlFrame& c) noexcept
     buzzAmt  = p.buzz;
     airAmt   = p.noise * (c.weights[0] + 0.35f * c.weights[1] + 0.25f * c.weights[2]);
     levelGain = std::pow (10.0f, p.level / 20.0f);
+
+    if (c.perf.enhanced)
+    {
+        // Resonances of the real bodies that a bare waveguide lacks: the
+        // flute's singing band, the reed's nasal pair, the horn's bell.
+        formJet.setPeak (sr, 2700.0, 1.4, 3.0 * (double) c.weights[0]);
+        formReed1.setPeak (sr, 1300.0, 2.2, 4.0 * (double) c.weights[1]);
+        formReed2.setPeak (sr, 3000.0, 2.6, 2.5 * (double) c.weights[1]);
+        formLip.setPeak (sr, 1700.0, 1.2, 3.0 * (double) c.weights[2]);
+    }
 }
 
 float WindVoice::tickJet (float pIn) noexcept
@@ -439,6 +472,32 @@ float WindVoice::tickLips (float pIn) noexcept
     return out;
 }
 
+void WindVoice::alignReferences (const std::array<float, 2>& refW) noexcept
+{
+    // Like alignPhases: a recording and the model sounding the same note
+    // would otherwise sit at a random phase and could cancel when blended.
+    // The recording's fundamental is nudged into step with the model's.
+    int lead = -1;
+    for (int m = 0; m < numModels; ++m)
+        if (modelWeight[(size_t) m] > 0.02f && (lead < 0 || modelWeight[(size_t) m] > modelWeight[(size_t) lead]))
+            lead = m;
+
+    const double tl = lead >= 0 ? intonation[(size_t) lead].getTimeSinceCrossing() : -1.0;
+    for (size_t k = 0; k < 2; ++k)
+    {
+        const double tr = refPhase[k].getTimeSinceCrossing();
+        if (refW[k] <= 0.0f || tl < 0.0 || tr < 0.0)
+        {
+            refTrim[k] = 0.0f;
+            continue;
+        }
+        const double period = sr / currentFreq;
+        double d = (tr - tl) / period;
+        d -= std::floor (d + 0.5);
+        refTrim[k] = std::clamp ((float) (-60.0 * d), -40.0f, 40.0f);
+    }
+}
+
 void WindVoice::alignPhases() noexcept
 {
     int lead = -1, follow = -1;
@@ -474,6 +533,7 @@ void WindVoice::alignPhases() noexcept
 void WindVoice::render (float* out, int numSamples, const ControlFrame& c,
                         std::array<std::array<float, 128>, numExciters>& tuning) noexcept
 {
+    enhanced = c.perf.enhanced;
     if (! active)
         return;
 
@@ -487,6 +547,22 @@ void WindVoice::render (float* out, int numSamples, const ControlFrame& c,
     else
         dyn = 0.15f + 0.85f * c.controller;
     breathTarget = clamp01 (p.breath * dyn);
+    if (enhanced)
+    {
+        // A human breath is never perfectly steady.
+        wobTimer -= blockSeconds;
+        if (wobTimer <= 0.0f)
+        {
+            wobTarget = noise.next();
+            wobTimer = 0.08f + 0.15f * std::abs (noise.next());
+        }
+        breathWob += (wobTarget - breathWob) * timeCoef (sr, 70.0f, numSamples);
+        // Natural variation never tips a jet into overblowing by itself.
+        const float base = breathTarget;
+        breathTarget = clamp01 (base * noteBreath * (1.0f + 0.035f * breathWob));
+        if (base < 0.9f)
+            breathTarget = std::min (breathTarget, 0.9f);
+    }
 
     // Pitch (control rate): glide, scoop, delayed vibrato and slow drift.
     float vib = 0.0f;
@@ -510,7 +586,16 @@ void WindVoice::render (float* out, int numSamples, const ControlFrame& c,
         }
         drift += (driftTarget - drift) * timeCoef (sr, 250.0f, numSamples);
 
-        const float pitch = currentPitch + c.pitchBend * c.perf.bendRange + scoop + vib * 0.45f + drift;
+        float extra = 0.0f;
+        if (enhanced)
+        {
+            // Blowing harder sharpens the pitch (most on jets), and a note
+            // settles from a slight overshoot.
+            onsetCents *= 1.0f - timeCoef (sr, 120.0f, numSamples);
+            const float coupling = 22.0f * c.weights[0] + 8.0f * c.weights[1] + 12.0f * c.weights[2];
+            extra = (onsetCents + coupling * (pressure - 0.6f)) * 0.01f;
+        }
+        const float pitch = currentPitch + c.pitchBend * c.perf.bendRange + scoop + vib * 0.45f + drift + extra;
         currentFreq = std::clamp (midiToHz (pitch), 16.0f, (float) (sr * 0.2));
         breathTarget = clamp01 (breathTarget * (1.0f + 0.15f * vib));   // the breath pulses with the vibrato
     }
@@ -531,6 +616,29 @@ void WindVoice::render (float* out, int numSamples, const ControlFrame& c,
     for (auto& t : intonation)
         t.setTarget (currentFreq);
 
+    // Reference recordings: how much of each slot's recording is in the mix.
+    chooseSamples (c);
+    std::array<float, 2> refW {}, refRatio {};
+    float refTotal = 0.0f;
+    for (size_t k = 0; k < 2; ++k)
+        if (ref[k].sample != nullptr && c.refMix[k] > 0.0f)
+        {
+            const float w = c.slotWeight[k] * c.refMix[k];
+            refW[k] = w;
+            refTotal += w;
+            refRatio[k] = (float) ((double) currentFreq / (double) midiToHz (ref[k].sample->rootNote) * ref[k].sample->sampleRate / sr
+                                   * (double) std::exp2 (refTrim[k] / 1200.0f));
+            refPhase[k].setTarget (currentFreq);
+        }
+    const bool refActive = refTotal > 1.0e-4f || refEnv > 1.0e-4f;
+    // The recording is phase-locked to the model, so a plain crossfade keeps
+    // the level; a little of the equal-power law covers the parts that don't line up.
+    const float M = std::min (1.0f, refTotal);
+    const float modelGainTarget = refTotal > 1.0e-4f ? lerp (1.0f - M, std::cos (M * 0.5f * pi), 0.4f) : 1.0f;
+    const float refScale = refTotal > 1.0e-4f ? lerp (M, std::sin (M * 0.5f * pi), 0.4f) / refTotal : 0.0f;
+    const float refDyn = clamp01 (dyn);
+    const float dipDecay = 1.0f - timeCoef (sr, 35.0f);
+
     const float chiffCoef = 1.0f - timeCoef (sr, 18.0f + 30.0f * chiffAmt);
     const float wJet = modelWeight[jetModel] * jetNorm, wReed = modelWeight[reedModel] * reedNorm,
                 wLip = modelWeight[lipModel] * lipNorm;
@@ -544,7 +652,12 @@ void WindVoice::render (float* out, int numSamples, const ControlFrame& c,
         chiffEnv *= chiffCoef;
 
         const float n = noise.next();
-        const float blow = envelope * (1.0f + n * (0.35f * noiseAmt + 0.9f * chiffAmt * chiffEnv));
+        float blow = envelope * (1.0f + n * (0.35f * noiseAmt + 0.9f * chiffAmt * chiffEnv));
+        if (enhanced)
+        {
+            dip *= dipDecay;
+            blow *= 1.0f - 0.35f * dip;
+        }
 
         float y = 0.0f;
         if (wJet > 0.0f)  { const float s = tickJet  (blow * (0.95f + 0.35f * pressure));  intonation[jetModel].process (s);  y += wJet * s; }
@@ -560,11 +673,34 @@ void WindVoice::render (float* out, int numSamples, const ControlFrame& c,
         }
 
         y = body.process (y);
+        if (enhanced)
+            y = formLip.process (formReed2.process (formReed1.process (formJet.process (y))));
 
         // Air heard directly, mostly from jets.
         y += airAmt * 0.09f * (envelope * pressure + 0.6f * chiffEnv * chiffAmt) * airBP.process (n);
 
-        y = outDC.process (outLP.process (y)) * levelGain * fadeGain;
+        y = outDC.process (outLP.process (y));
+
+        // The recordings follow the same breath, level and release as the model.
+        float yr = 0.0f;
+        if (refActive)
+        {
+            refEnv += ((gate ? 1.0f : 0.0f) - refEnv) * (gate ? 0.004f : releaseCoef);
+            modelGain += (modelGainTarget - modelGain) * 0.01f;
+            float s = 0.0f;
+            for (size_t k = 0; k < 2; ++k)
+                if (refW[k] > 0.0f)
+                {
+                    const float v = readRef (ref[k], (double) refRatio[k]);
+                    refPhase[k].process (v);
+                    s += refW[k] * ref[k].bank->gain * v;
+                }
+            yr = s * refScale * refEnv * refDyn;
+        }
+        else
+            modelGain = 1.0f;
+
+        y = (y * modelGain + yr) * levelGain * fadeGain;
 
         if (! std::isfinite (y))
         {
@@ -577,6 +713,7 @@ void WindVoice::render (float* out, int numSamples, const ControlFrame& c,
     }
 
     alignPhases();
+    alignReferences (refW);
 
     // A cracked note: after 60 ms without its fundamental, darken the bore
     // (the player eases the embouchure) until it drops back, then relax slowly.
@@ -614,6 +751,221 @@ void WindVoice::render (float* out, int numSamples, const ControlFrame& c,
         if (silentTime > 0.05f || fadeGain < 1.0e-4f)
             reset();
     }
+}
+
+//==============================================================================
+// Reference recordings.
+
+const Sample* SampleBank::nearest (float note) const noexcept
+{
+    const Sample* best = nullptr;
+    float bestDist = 1.0e9f;
+    for (const auto& s : samples)
+    {
+        const float d = std::abs (s.rootNote - note);
+        if (d < bestDist) { bestDist = d; best = &s; }
+    }
+    return best;
+}
+
+float detectPitchHz (const float* x, int n, double sr, float minHz, float maxHz)
+{
+    // Normalised autocorrelation over a window from the middle of the sound.
+    const int win = std::min (n, 4096);
+    if (win < 256)
+        return 0.0f;
+    const int start = std::max (0, n / 2 - win / 2);
+    const int minLag = std::max (2, (int) (sr / maxHz)), maxLag = std::min (win / 2, (int) (sr / minHz));
+    if (maxLag <= minLag)
+        return 0.0f;
+
+    std::vector<float> r ((size_t) maxLag + 2, 0.0f);
+    double e0 = 0.0;
+    for (int i = 0; i < win - maxLag; ++i)
+        e0 += (double) x[start + i] * x[start + i];
+    if (e0 < 1.0e-9)
+        return 0.0f;
+
+    for (int lag = minLag; lag <= maxLag; ++lag)
+    {
+        double sum = 0.0, e1 = 0.0;
+        for (int i = 0; i < win - maxLag; ++i)
+        {
+            sum += (double) x[start + i] * x[start + i + lag];
+            e1 += (double) x[start + i + lag] * x[start + i + lag];
+        }
+        r[(size_t) lag] = (float) (sum / std::sqrt (e0 * e1 + 1.0e-12));
+    }
+
+    float best = 0.0f;
+    for (int lag = minLag + 1; lag < maxLag; ++lag)
+        best = std::max (best, r[(size_t) lag]);
+    if (best < 0.5f)
+        return 0.0f;
+
+    // The first strong local peak (the fundamental, not a multiple of it).
+    for (int lag = minLag + 1; lag < maxLag; ++lag)
+        if (r[(size_t) lag] >= 0.9f * best && r[(size_t) lag] >= r[(size_t) lag - 1] && r[(size_t) lag] >= r[(size_t) lag + 1])
+        {
+            const float a = r[(size_t) lag - 1], b = r[(size_t) lag], c = r[(size_t) lag + 1];
+            const float denom = a - 2.0f * b + c;
+            const float shift = std::abs (denom) > 1.0e-9f ? 0.5f * (a - c) / denom : 0.0f;
+            return (float) (sr / ((double) lag + (double) shift));
+        }
+    return 0.0f;
+}
+
+Sample makeSample (std::vector<float> data, double sr, float rootNote)
+{
+    Sample s;
+    s.sampleRate = sr;
+    const int n = (int) data.size();
+
+    const float hz = n > 512 ? detectPitchHz (data.data(), n, sr) : 0.0f;
+    float measured = hz > 0.0f ? 69.0f + 12.0f * std::log2 (hz / 440.0f) : -1.0f;
+    if (rootNote < 0.0f)
+        rootNote = measured > 0.0f ? measured : 60.0f;
+    else if (measured > 0.0f && std::abs (measured - rootNote) < 0.7f)
+        rootNote = measured;   // the file name says the note, the audio says exactly how in tune it is
+    s.rootNote = rootNote;
+
+    // A seamless loop: a whole number of periods in the steady middle, the
+    // join cross-faded over a couple of periods.
+    const double period = sr / (double) midiToHz (rootNote);
+    if (n < (int) (0.3 * sr) || period < 2.0)
+    {
+        data.resize ((size_t) n + 4, 0.0f);
+        s.data = std::move (data);
+        return s;
+    }
+
+    const int fade = (int) std::min (period * 3.0, 0.05 * sr);
+    int ls = std::max (fade + 1, (int) (0.30 * n));
+    // Start on an upward zero crossing.
+    while (ls < n - 2 && ! (data[(size_t) ls - 1] < 0.0f && data[(size_t) ls] >= 0.0f))
+        ++ls;
+    const int periods = std::max (3, (int) std::floor (0.45 * n / period));
+    int le = ls + (int) std::lround ((double) periods * period);
+    if (le > n - 8)
+    {
+        le = n - 8;
+        if (le - ls < 3 * period)
+        {
+            data.resize ((size_t) n + 4, 0.0f);
+            s.data = std::move (data);
+            return s;
+        }
+    }
+
+    for (int i = 0; i < fade; ++i)
+    {
+        const float t = (float) (i + 1) / (float) (fade + 1);
+        const float in = std::sin (0.5f * pi * t), out = std::cos (0.5f * pi * t);
+        data[(size_t) (le - fade + i)] = data[(size_t) (le - fade + i)] * out + data[(size_t) (ls - fade + i)] * in;
+    }
+
+    data.resize ((size_t) le + 4);
+    for (int k = 0; k < 4; ++k)
+        data[(size_t) (le + k)] = data[(size_t) (ls + k)];
+
+    s.data = std::move (data);
+    s.loopStart = ls;
+    s.loopEnd = le;
+    s.looped = true;
+    return s;
+}
+
+float steadyRms (const SampleBank& bank) noexcept
+{
+    double sum = 0.0;
+    int count = 0;
+    for (const auto& s : bank.samples)
+    {
+        const int a = s.looped ? s.loopStart : 0, b = s.looped ? s.loopEnd : (int) s.data.size() - 4;
+        for (int i = a; i < b; ++i)
+            sum += (double) s.data[(size_t) i] * s.data[(size_t) i];
+        count += std::max (0, b - a);
+    }
+    return count > 0 ? (float) std::sqrt (sum / count) : 0.0f;
+}
+
+float measureModelRms (const InstrumentParams& p, int note, double sr, bool enhanced)
+{
+    auto engine = std::make_unique<WindEngine>();
+    engine->prepare (sr);
+    engine->setInstruments (p, p);
+    engine->setMorph (0.0f);
+    PerformanceParams perf;
+    perf.enhanced = enhanced;
+    engine->setPerformance (perf);
+    engine->noteOn (note, 0.8f);
+
+    std::vector<float> buf ((size_t) (sr * 1.2));
+    for (size_t i = 0; i < buf.size(); i += 256)
+        engine->render (buf.data() + i, (int) std::min<size_t> (256, buf.size() - i));
+
+    double sum = 0.0;
+    const size_t from = buf.size() / 2;
+    for (size_t i = from; i < buf.size(); ++i)
+        sum += (double) buf[i] * buf[i];
+    return (float) std::sqrt (sum / (double) (buf.size() - from));
+}
+
+void WindVoice::chooseSamples (const ControlFrame& c) noexcept
+{
+    for (size_t k = 0; k < 2; ++k)
+    {
+        auto& r = ref[k];
+        if (c.bank[k] != r.bank)
+        {
+            r.bank = c.bank[k];
+            r.sample = nullptr;
+        }
+        if (r.bank == nullptr || r.bank->empty())
+        {
+            r.sample = nullptr;
+            continue;
+        }
+
+        const Sample* s = r.bank->nearest (targetPitch);
+        if (refRestart || s != r.sample)
+        {
+            const bool fromStart = refRestart || r.sample == nullptr;
+            r.sample = s;
+            if (fromStart)
+            {
+                r.pos = 0.0;
+                refPhase[k].reset (0.0f);
+            }
+            else if (s->looped && r.pos >= (double) s->loopEnd)
+                r.pos = (double) s->loopStart + std::fmod (r.pos - (double) s->loopStart, (double) (s->loopEnd - s->loopStart));
+            r.fade = 0.0f;   // a short fade in, so a change of recording never clicks
+        }
+    }
+    refRestart = false;
+}
+
+float WindVoice::readRef (RefPlayer& r, double ratio) noexcept
+{
+    const Sample& s = *r.sample;
+    const int end = s.looped ? s.loopEnd : (int) s.data.size() - 4;
+    if (r.pos >= (double) end)
+    {
+        if (! s.looped)
+            return 0.0f;
+        r.pos -= (double) (s.loopEnd - s.loopStart);
+    }
+
+    const int i = (int) r.pos;
+    const float f = (float) (r.pos - (double) i);
+    const float* d = s.data.data();
+    const float xm1 = d[std::max (i - 1, 0)], x0 = d[i], x1 = d[i + 1], x2 = d[i + 2];
+    const float c1 = 0.5f * (x1 - xm1), c2 = xm1 - 2.5f * x0 + 2.0f * x1 - 0.5f * x2, c3 = 0.5f * (x2 - xm1) + 1.5f * (x0 - x1);
+    const float y = ((c3 * f + c2) * f + c1) * f + x0;
+
+    r.pos += ratio;
+    r.fade += (1.0f - r.fade) * 0.004f;
+    return y * r.fade;
 }
 
 //==============================================================================
@@ -744,13 +1096,17 @@ void WindEngine::render (float* out, int numSamples) noexcept
     {
         const int n = std::min (controlBlock, numSamples - start);
 
-        morph += (morphTarget - morph) * morphCoef;
+        const float target = (slotOn[0] && slotOn[1]) ? morphTarget : (slotOn[0] ? 0.0f : 1.0f);
+        morph += (target - morph) * morphCoef;
         ControlFrame frame;
         frame.inst = blend (instA, instB, morph);
         frame.weights = exciterWeights (instA, instB, morph);
         frame.perf = perf;
         frame.pitchBend = pitchBend;
         frame.controller = controller;
+        frame.bank = refBank;
+        frame.refMix = refMix;
+        frame.slotWeight = { 1.0f - morph, morph };
 
         for (auto& v : voices)
             v.render (out + start, n, frame, tuning);
