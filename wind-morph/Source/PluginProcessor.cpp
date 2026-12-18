@@ -19,7 +19,7 @@ namespace
         const juce::String morph = "morph", wheel = "morphWheel", mode = "playMode", glide = "glide",
                            source = "breathSource", velocity = "velocitySens", bend = "bendRange",
                            verbMix = "reverbMix", verbSize = "reverbSize", gain = "gain",
-                           tradition = "tradition", tuning = "tuning", tonic = "tonic", drone = "drone";
+                           tradition = "tradition", tuning = "tuning", tonic = "tonic", drone = "drone", range = "range";
     }
 
     /** Interface preferences that new instances start with: the last choice made in any instance. */
@@ -179,6 +179,11 @@ juce::AudioProcessorValueTreeState::ParameterLayout WindMorphProcessor::createPa
     layout.add (std::make_unique<juce::AudioParameterFloat> (juce::ParameterID (id::drone, 3), "Drone",
                                                              juce::NormalisableRange<float> (0.0f, 1.0f), 0.5f, percent));
 #endif
+#if WM_VARIANT >= 3
+    // Wind Morph 4: notes outside the instrument's traditional range are silent.
+    layout.add (std::make_unique<juce::AudioParameterChoice> (juce::ParameterID (id::range, 4), "Range",
+                                                              juce::StringArray { "Traditional", "Any note" }, 0));
+#endif
     return layout;
 }
 
@@ -215,6 +220,9 @@ WindMorphProcessor::WindMorphProcessor()
     tuningParam    = apvts.getRawParameterValue (id::tuning);
     tonicParam     = apvts.getRawParameterValue (id::tonic);
     droneParam     = apvts.getRawParameterValue (id::drone);
+#endif
+#if WM_VARIANT >= 3
+    rangeParam     = apvts.getRawParameterValue (id::range);
 #endif
 
     // A new instance opens on the first factory patch, in the skin last chosen.
@@ -507,6 +515,27 @@ void WindMorphProcessor::setStateInformation (const void* data, int size)
 //==============================================================================
 void WindMorphProcessor::handleMidi (const juce::MidiMessage& m)
 {
+#if WM_VARIANT >= 3
+    // A note the instrument can't play is left out, and so is its note-off.
+    if (m.isNoteOn() || m.isNoteOff())
+    {
+        const auto n = (size_t) juce::jlimit (0, 127, m.getNoteNumber());
+        if (m.isNoteOn())
+        {
+            const bool playable = juce::roundToInt (rangeParam->load()) == 1 || currentRange().contains ((int) n);
+            silencedNotes.set (n, ! playable);
+            if (! playable)
+                return;
+        }
+        else if (silencedNotes.test (n))
+        {
+            silencedNotes.reset (n);
+            return;
+        }
+    }
+    else if (m.isAllNotesOff() || m.isAllSoundOff())
+        silencedNotes.reset();
+#endif
     if (m.isNoteOn())
         engine.noteOn (m.getNoteNumber(), m.getFloatVelocity());
     else if (m.isNoteOff())
@@ -580,7 +609,7 @@ void WindMorphProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::M
         const int at = juce::jlimit (0, numSamples, meta.samplePosition);
         if (at > pos)
         {
-            engine.setMorph (juce::jlimit (0.0f, 1.0f, morphParam->load() + wheelParam->load() * modWheel));
+            engine.setMorph (targetMorph());
             engine.render (mono.get() + pos, at - pos);
             pos = at;
         }
@@ -588,11 +617,14 @@ void WindMorphProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::M
     }
     if (pos < numSamples)
     {
-        engine.setMorph (juce::jlimit (0.0f, 1.0f, morphParam->load() + wheelParam->load() * modWheel));
+        engine.setMorph (targetMorph());
         engine.render (mono.get() + pos, numSamples - pos);
     }
     midi.clear();
     heardMorph.store (engine.getSmoothedMorph(), std::memory_order_relaxed);
+#if WM_VARIANT >= 3
+    wantedMorph.store (targetMorph(), std::memory_order_relaxed);
+#endif
 
     // Stereo: the dry instrument in the centre, the room around it.
     const int channels = buffer.getNumChannels();
@@ -653,7 +685,61 @@ void WindMorphProcessor::updateTraditions()
 {
     for (int slot = 0; slot < 2; ++slot)
         traditions[(size_t) slot].store (wm::findTradition (getSlotName (slot).toStdString()), std::memory_order_release);
+#if WM_VARIANT >= 3
+    for (int slot = 0; slot < 2; ++slot)
+    {
+        wm::NoteRange r;
+        const bool known = wm::traditionalRange (getSlotName (slot).toStdString(), r);
+        slotRanges[(size_t) slot].store (known ? r.low * 256 + r.high : -1, std::memory_order_release);
+    }
+#endif
 }
+#endif
+
+#if WM_VARIANT >= 3
+bool WindMorphProcessor::getSlotRange (int slot, wm::NoteRange& out) const
+{
+    const int packed = slotRanges[(size_t) slot].load (std::memory_order_acquire);
+    if (packed < 0)
+        return false;
+    out.low = packed / 256;
+    out.high = packed % 256;
+    out.basis = "";
+    wm::traditionalRange (getSlotName (slot).toStdString(), out);   // the basis text, if the name is known
+    return true;
+}
+
+wm::NoteRange WindMorphProcessor::rangeAt (float morph) const noexcept
+{
+    wm::NoteRange r[2];
+    const wm::NoteRange* use[2] {};
+    for (int slot = 0; slot < 2; ++slot)
+    {
+        const int packed = slotRanges[(size_t) slot].load (std::memory_order_acquire);
+        if (packed >= 0 && isSlotOn (slot))
+        {
+            r[slot].low = packed / 256;
+            r[slot].high = packed % 256;
+            use[slot] = &r[slot];
+        }
+    }
+    return wm::heardRange (use[0], use[1], morph);
+}
+
+wm::NoteRange WindMorphProcessor::getPlayableRange() const
+{
+    if (! isRangeLimited())
+        return {};
+    return rangeAt (wantedMorph.load (std::memory_order_relaxed));
+}
+
+bool WindMorphProcessor::isRangeLimited() const
+{
+    return juce::roundToInt (rangeParam->load()) == 0;
+}
+#endif
+
+#if WM_VARIANT >= 2
 
 const wm::Tradition* WindMorphProcessor::getTradition (int slot) const
 {

@@ -4,6 +4,7 @@
 #include "WindModel.h"
 #include "PluginConfig.h"
 #include "Instruments.h"
+#include <bitset>
 
 /** One instrument slot's parameter IDs are this prefix plus the suffixes below. */
 struct SlotParam
@@ -129,6 +130,18 @@ public:
     const wm::Tradition* getTradition (int slot) const;
 #endif
 
+#if WM_VARIANT >= 3
+    /** Wind Morph 4: the traditional range of the instrument in a slot (false if it has none). */
+    bool getSlotRange (int slot, wm::NoteRange&) const;
+
+    /** The notes that sound right now: the range of what is heard, at the
+        current morph (0..127 when the Range menu says Any note). */
+    wm::NoteRange getPlayableRange() const;
+
+    /** True if notes outside the traditional range are left out. */
+    bool isRangeLimited() const;
+#endif
+
     juce::MidiKeyboardState keyboardState;
     juce::AudioProcessorValueTreeState apvts;
 
@@ -168,6 +181,15 @@ private:
     std::atomic<float>* traditionParam = nullptr, *tuningParam = nullptr, *tonicParam = nullptr, *droneParam = nullptr;
     void updateTraditions();
 #endif
+#if WM_VARIANT >= 3
+    std::array<std::atomic<int>, 2> slotRanges { { -1, -1 } };   // low * 256 + high, or -1 for no known range
+    std::atomic<float>* rangeParam = nullptr;
+    std::atomic<float> wantedMorph { 0.0f };
+    std::bitset<128> silencedNotes;                            // notes left out, so their note-offs are too (audio thread)
+    wm::NoteRange rangeAt (float morph) const noexcept;
+    wm::NoteRange currentRange() const noexcept               { return rangeAt (targetMorph()); }
+#endif
+    float targetMorph() const noexcept                         { return juce::jlimit (0.0f, 1.0f, morphParam->load() + wheelParam->load() * modWheel); }
     juce::HeapBlock<float> mono;
     int monoSize = 0;
     float modWheel = 0.0f, smoothedGain = 1.0f;

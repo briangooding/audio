@@ -15,14 +15,21 @@
                      notes, enbai, meend, yuri), its own body resonances,
                      free-reed pitch, the dizi's breath-driven dimo, the
                      hulusi's drone, and optional traditional intonation.
+    3  Wind Morph 4  adds traditional ranges: each instrument only plays the
+                     notes the real one can (no bassoon C6, no xiao C1); the
+                     keyboard greys out the keys outside the range and marks
+                     where it cuts off.
 */
 #ifndef WM_VARIANT
- #define WM_VARIANT 2
+ #define WM_VARIANT 3
 #endif
 
 namespace PluginConfig
 {
-#if WM_VARIANT >= 2
+#if WM_VARIANT >= 3
+    constexpr const char* displayName = "Wind Morph 4";
+    constexpr const char* stateType = "WindMorph4";
+#elif WM_VARIANT >= 2
     constexpr const char* displayName = "Wind Morph 3";
     constexpr const char* stateType = "WindMorph3";
 #elif WM_VARIANT >= 1

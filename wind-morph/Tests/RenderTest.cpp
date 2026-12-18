@@ -454,6 +454,9 @@ namespace
             proc.setRateAndBufferSizeDetails (sr, 256);
             proc.prepareToPlay (sr, 256);
             proc.loadFactoryPatch (0);   // Dizi
+#if WM_VARIANT >= 3
+            proc.apvts.getParameter ("range")->setValueNotifyingHost (1.0f);   // D4 is below a real dizi; play it anyway
+#endif
             proc.setReferenceFolder (0, folder);
             check (proc.waitForReferences (20000), "recordings finish loading");
             const auto info = proc.getReferenceInfo (0);
@@ -763,6 +766,117 @@ namespace
     }
 #endif
 
+#if WM_VARIANT >= 3
+    void testVersion4()
+    {
+        std::cout << "Wind Morph 4: traditional ranges" << std::endl;
+        const double sr = 48000.0;
+
+        // The model must sound, in tune, over each instrument's whole traditional range.
+        {
+            const auto perf = perfFor (3);
+            int notes = 0, bad = 0;
+            juce::String detail;
+            for (const auto& def : wm::instrumentLibrary())
+            {
+                wm::NoteRange r;
+                check (wm::traditionalRange (def.name, r) && r.low < r.high, juce::String (def.name) + " has a traditional range");
+                std::vector<int> test;
+                for (int n = r.low; n < r.high; n += 3) test.push_back (n);
+                test.push_back (r.high);
+                for (int n : test)
+                {
+                    auto p = def.params;
+                    p.vibDepth = 0.0f;
+                    p.scoop = 0.0f;
+                    wm::WindEngine e;
+                    e.prepare (sr);
+                    setUp (e, def, def, perf, &p, &p);
+                    e.reset();
+                    e.noteOn (n, 0.8f);
+                    // Measured once settled: the lowest reed notes take about a second to lock in.
+                    std::vector<float> out ((size_t) (sr * 1.8));
+                    for (size_t s = 0; s < out.size(); s += 256)
+                        e.render (out.data() + s, (int) juce::jmin<size_t> (256, out.size() - s));
+                    const double rms = rmsOf (out, (int) (sr * 1.5), (int) (sr * 0.25));
+                    const double cents = 1200.0 * std::log2 (detectPitch (out, (int) (sr * 1.5), sr, midiHz (n)) / midiHz (n));
+                    ++notes;
+                    if (rms < 0.03 || std::abs (cents) > 12.0)
+                    {
+                        ++bad;
+                        detail << " " << def.name << " " << juce::MidiMessage::getMidiNoteName (n, true, true, 4) << "="
+                               << juce::String (cents, 0) << "c/" << juce::String (rms, 3);
+                    }
+                }
+            }
+            if (bad > 0)
+                std::cout << "        off:" << detail << std::endl;
+            check (bad * 100 <= notes * 2, "at least 98% of " + juce::String (notes) + " notes across the traditional ranges sound in tune ("
+                                               + juce::String (bad) + " off)");
+        }
+
+        WindMorphProcessor proc;
+        proc.setRateAndBufferSizeDetails (sr, 256);
+        proc.prepareToPlay (sr, 256);
+        check (proc.apvts.getParameter ("range") != nullptr, "Range is a parameter");
+
+        const auto level = [&] (std::vector<std::array<double, 4>> notes, double from = 0.3)
+        {
+            proc.apvts.getParameter ("reverbMix")->setValueNotifyingHost (0.0f);   // no room tail from the last note
+            auto out = play (proc, sr, notes, 1.6);
+            const float l = out.getRMSLevel (0, (int) (sr * from), (int) (sr * 0.15));
+            std::cout << "        level " << juce::String (l, 5) << std::endl;
+            return l;
+        };
+        const auto solo = [&] (const char* name)
+        {
+            proc.loadInstrument (0, wm::findInstrument (name));
+            proc.setSlotOn (1, false);
+            play (proc, sr, {}, 0.5);   // settle
+        };
+
+        solo ("Bassoon");
+        check (level ({ { 0.0, 0.8, 84, 0.8 } }) < 1.0e-4f, "a bassoon doesn't play C6");
+        check (level ({ { 0.0, 0.8, 77, 0.8 } }) < 1.0e-4f, "nor F5, one above its top note");
+        check (level ({ { 0.0, 0.8, 76, 0.8 } }) > 0.01f, "but plays E5, its top note");
+        check (level ({ { 0.0, 1.5, 34, 0.8 } }, 1.2) > 0.01f, "and Bb1, its lowest");
+        check (level ({ { 0.0, 1.5, 33, 0.8 } }, 1.2) < 1.0e-4f, "and not A1 below it");
+
+        // A silenced key's note-off doesn't end the note that is sounding (Mono).
+        check (level ({ { 0.0, 0.9, 50, 0.8 }, { 0.1, 0.1, 84, 0.8 } }, 0.5) > 0.01f, "letting go of a silent key leaves the sounding note alone");
+
+        solo ("Xiao");
+        check (level ({ { 0.0, 0.8, 24, 0.8 } }) < 1.0e-4f, "a xiao doesn't play C1");
+        check (level ({ { 0.0, 0.8, 55, 0.8 } }) > 0.01f, "but plays G3, its lowest note");
+
+        proc.apvts.getParameter ("range")->setValueNotifyingHost (1.0f);   // Any note
+        check (! proc.isRangeLimited() && level ({ { 0.0, 0.8, 84, 0.8 } }) > 0.01f, "Range: Any note plays outside the range");
+        const auto any = proc.getPlayableRange();
+        check (any.low == 0 && any.high == 127, "Any note reports the whole keyboard");
+        proc.apvts.getParameter ("range")->setValueNotifyingHost (0.0f);
+
+        // Morphing moves the range from A's to B's.
+        proc.loadFactoryPatch (24);   // Duduk to Clarinet, morph 50%
+        check (proc.getSlotName (0) == "Duduk" && proc.getSlotName (1) == "Clarinet", "Duduk to Clarinet loaded");
+        play (proc, sr, {}, 0.3);
+        auto r = proc.getPlayableRange();
+        check (r.low == 52 && r.high == 83, "halfway between duduk (F#3-B4) and clarinet (D3-Bb6) plays E3 to B5 (got "
+                                                + juce::String (r.low) + "-" + juce::String (r.high) + ")");
+        proc.setSlotOn (1, false);
+        play (proc, sr, {}, 0.1);
+        r = proc.getPlayableRange();
+        check (r.low == 54 && r.high == 71, "with the clarinet off, the duduk's own range");
+
+        // The range comes back with the project.
+        juce::MemoryBlock state;
+        proc.getStateInformation (state);
+        WindMorphProcessor other;
+        other.setStateInformation (state.getData(), (int) state.getSize());
+        wm::NoteRange a;
+        check (other.getSlotRange (0, a) && a.low == 54 && a.high == 71, "project state restores the instruments' ranges");
+    }
+#endif
+
     void testEditor (const juce::File& outDir)
     {
         std::cout << "Editor" << std::endl;
@@ -816,6 +930,9 @@ int main (int argc, char* argv[])
     testInstruments (3);
     testMorphs (3);
     testVersion3();
+#endif
+#if WM_VARIANT >= 3
+    testVersion4();
 #endif
     testEditor (outDir);
 

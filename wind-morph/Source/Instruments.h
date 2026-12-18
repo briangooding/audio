@@ -51,4 +51,22 @@ const Tradition* findTradition (const std::string& instrumentName);
 /** A one-line summary of an instrument's tradition for the interface, or "". */
 const char* traditionNotes (const std::string& instrumentName);
 
+/** Wind Morph 4: the notes a real instrument can play, sounding pitch, as
+    MIDI notes (C4 = 60). Notes outside are silent. */
+struct NoteRange
+{
+    int low = 0, high = 127;
+    const char* basis = "";    // which size or key the range is for
+    bool contains (int note) const noexcept   { return note >= low && note <= high; }
+};
+
+/** The traditional range of a built-in instrument, or false for a name it doesn't know. */
+bool traditionalRange (const std::string& instrumentName, NoteRange& out);
+
+/** The range heard at a morph position: A's at 0, B's at 1, in between
+    the low and high ends move from one to the other. An instrument that is
+    off doesn't count; one with no known range takes the other's. */
+NoteRange heardRange (const NoteRange* a, const NoteRange* b, float morph) noexcept;   // null = off or unknown
+NoteRange heardRange (const std::string& nameA, bool onA, const std::string& nameB, bool onB, float morph);
+
 } // namespace wm

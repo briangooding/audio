@@ -9,6 +9,94 @@ namespace
 
     juce::String noteName (int note) { return juce::MidiMessage::getMidiNoteName (note, true, true, 4); }
 
+#if WM_VARIANT >= 3
+    /** Note names as players write ranges: Bb and Eb rather than A# and D#. */
+    juce::String rangeNoteName (int note)
+    {
+        static const char* names[] { "C", "C#", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B" };
+        return juce::String (names[((note % 12) + 12) % 12]) + juce::String (note / 12 - 1);
+    }
+
+    juce::String rangeText (const wm::NoteRange& r) { return rangeNoteName (r.low) + " to " + rangeNoteName (r.high); }
+
+    /** The on-screen keyboard, with the keys outside the playable range greyed
+        out and a marker where the range starts and ends. */
+    class RangeKeyboard final : public juce::MidiKeyboardComponent
+    {
+    public:
+        using juce::MidiKeyboardComponent::MidiKeyboardComponent;
+
+        void setRange (const wm::NoteRange& r, bool limited)
+        {
+            if (r.low == range.low && r.high == range.high && limited == isLimited)
+                return;
+            range = r;
+            isLimited = limited;
+            repaint();
+        }
+
+        void setMarkerColour (juce::Colour c)   { marker = c; repaint(); }
+
+        bool isSilent (int note) const noexcept { return isLimited && ! range.contains (note); }
+
+        void paint (juce::Graphics& g) override
+        {
+            juce::MidiKeyboardComponent::paint (g);
+            if (! isLimited)
+                return;
+
+            // A bar at each end of the range, with the note's name, so the cut-off is easy to find.
+            const auto drawMarker = [&] (int note, bool lowEnd)
+            {
+                if (note < getRangeStart() || note > getRangeEnd())
+                    return;
+                const auto key = getRectangleForKey (note);
+                const float x = lowEnd ? key.getX() : key.getRight();
+                g.setColour (marker);
+                g.fillRect (juce::Rectangle<float> (x - 1.5f, 0.0f, 3.0f, (float) getHeight()));
+                const auto name = rangeNoteName (note);
+                g.setFont (juce::Font (juce::FontOptions (11.0f, juce::Font::bold)));
+                const float w = 30.0f;
+                const juce::Rectangle<float> tag (lowEnd ? x + 2.0f : x - 2.0f - w, (float) getHeight() - 16.0f, w, 14.0f);
+                g.setColour (marker);
+                g.fillRoundedRectangle (tag, 3.0f);
+                g.setColour (juce::Colours::black);
+                g.drawText (name, tag, juce::Justification::centred);
+            };
+            drawMarker (range.low, true);
+            drawMarker (range.high, false);
+        }
+
+    protected:
+        void drawWhiteNote (int note, juce::Graphics& g, juce::Rectangle<float> area, bool isDown, bool isOver,
+                            juce::Colour lineColour, juce::Colour textColour) override
+        {
+            juce::MidiKeyboardComponent::drawWhiteNote (note, g, area, isDown, isOver, lineColour, textColour);
+            if (isSilent (note))
+            {
+                g.setColour (juce::Colour (0xff7a7a7a).withAlpha (0.55f));
+                g.fillRect (area.reduced (0.5f, 0.0f));
+            }
+        }
+
+        void drawBlackNote (int note, juce::Graphics& g, juce::Rectangle<float> area, bool isDown, bool isOver,
+                            juce::Colour fill) override
+        {
+            juce::MidiKeyboardComponent::drawBlackNote (note, g, area, isDown, isOver, fill);
+            if (isSilent (note))
+            {
+                g.setColour (juce::Colour (0xff9a9a9a).withAlpha (0.55f));
+                g.fillRect (area);
+            }
+        }
+
+    private:
+        wm::NoteRange range;
+        bool isLimited = false;
+        juce::Colour marker { 0xffff7a00 };
+    };
+#endif
+
     const char* exciterName (int e) { return e == 0 ? "Jet" : e == 1 ? "Reed" : "Lips"; }
 
     void styleCaption (juce::Label& l, float size, bool bold)
@@ -588,7 +676,23 @@ public:
         addAndMakeVisible (traditionInfo);
 #endif
 
+#if WM_VARIANT >= 3
+        keyboard.setAvailableRange (33, 108);   // A1 to C8: every instrument's whole range fits
+        rangeLabel.setText ("RANGE", juce::dontSendNotification);
+        styleCaption (rangeLabel, 12.5f, true);
+        addAndMakeVisible (rangeLabel);
+        rangeMode.addItemList ({ "Traditional", "Any note" }, 1);
+        rangeMode.setTooltip ("Range: Traditional plays only the notes the real instrument can play (sounding pitch); "
+                              "keys outside are greyed out and silent. While morphing, the range moves from A's to B's. "
+                              "Any note plays the whole keyboard.");
+        rangeAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment> (processor.apvts, "range", rangeMode);
+        addAndMakeVisible (rangeMode);
+        styleCaption (rangeInfo, 12.5f, false);
+        rangeInfo.setMinimumHorizontalScale (1.0f);
+        addAndMakeVisible (rangeInfo);
+#else
         keyboard.setAvailableRange (36, 96);
+#endif
         keyboard.setOctaveForMiddleC (4);   // same note names as the instrument ranges
         keyboard.setScrollButtonsVisible (false);
         keyboard.setWantsKeyboardFocus (false);
@@ -610,6 +714,11 @@ public:
 #if WM_VARIANT >= 2
         for (auto* l : { &tuningLabel, &tonicLabel, &traditionInfo })
             l->setColour (juce::Label::textColourId, th.text);
+#endif
+#if WM_VARIANT >= 3
+        for (auto* l : { &rangeLabel, &rangeInfo })
+            l->setColour (juce::Label::textColourId, th.text);
+        keyboard.setMarkerColour (th.accent);
 #endif
         title.setColour (juce::Label::textColourId, editor.processor.isDarkMode() ? th.accent : juce::Colours::black);
         subtitle.setColour (juce::Label::textColourId, editor.processor.isDarkMode() ? th.text : juce::Colours::black);
@@ -643,7 +752,13 @@ public:
             if (index >= 0)
             {
                 const auto& def = wm::instrumentLibrary()[(size_t) index];
+#if WM_VARIANT >= 3
+                wm::NoteRange r;
+                if (processor.getSlotRange (s, r))
+                    facts << "   |   " << rangeText (r);
+#else
                 facts << "   |   " << noteName (def.lowNote) << " to " << noteName (def.highNote);
+#endif
                 instrumentInfo[s].setText (def.description, juce::dontSendNotification);
             }
             else
@@ -677,8 +792,44 @@ public:
         updateMorphReadout();
     }
 
+#if WM_VARIANT >= 3
+    /** Greys out the keys the instrument can't play, and says where the range is. */
+    void updateRange()
+    {
+        const bool limited = processor.isRangeLimited();
+        const auto r = processor.getPlayableRange();
+        keyboard.setRange (r, limited);
+
+        juce::String text;
+        if (! limited)
+            text = "Any note: the whole keyboard plays, beyond what the real instruments can reach.";
+        else
+        {
+            wm::NoteRange a, b;
+            const bool hasA = processor.getSlotRange (0, a), hasB = processor.getSlotRange (1, b);
+            const bool onA = processor.isSlotOn (0) && hasA, onB = processor.isSlotOn (1) && hasB;
+            const auto nameA = processor.getSlotName (0), nameB = processor.getSlotName (1);
+            if (onA && onB)
+                text << "Plays " << rangeText (r) << " at this morph   (A " << nameA << ": " << rangeText (a)
+                     << ",  B " << nameB << ": " << rangeText (b) << ").   Greyed keys are silent.";
+            else if (onA || onB)
+            {
+                const auto& one = onA ? a : b;
+                text << "Plays " << rangeText (r) << ", like a real " << (onA ? nameA : nameB).toLowerCase()
+                     << " (" << one.basis << ").   Greyed keys are silent.";
+            }
+            else
+                text = "No traditional range for a custom instrument: every note plays.";
+        }
+        rangeInfo.setText (text, juce::dontSendNotification);
+    }
+#endif
+
     void updateMorphReadout()
     {
+#if WM_VARIANT >= 3
+        updateRange();
+#endif
         const float m = processor.getHeardMorph();
         const int b = juce::roundToInt (m * 100.0f);
         const auto a = processor.getSlotName (0), bn = processor.getSlotName (1);
@@ -788,7 +939,8 @@ public:
         // Instrument panels.
         const int panelW = (baseWidth - 48) / 2;
         constexpr int eastRow = WM_VARIANT >= 2 ? 92 : 0;          // Eastern playing in Wind Morph 3
-        constexpr int extra = baseHeight - 790 - eastRow;          // the reference row in Wind Morph 2
+        constexpr int rangeRow = WM_VARIANT >= 3 ? 32 : 0;         // the Range row in Wind Morph 4
+        constexpr int extra = baseHeight - 790 - eastRow - rangeRow;   // the reference row in Wind Morph 2
         slotA.setBounds (16, 254, panelW, 374 + extra);
         slotB.setBounds (32 + panelW, 254, panelW, 374 + extra);
 
@@ -827,8 +979,19 @@ public:
         }
 #endif
 
+#if WM_VARIANT >= 3
+        {
+            const int ry = 742 + extra + eastRow;
+            rangeLabel.setBounds (18, ry + 4, 60, 22);
+            rangeMode.setBounds (80, ry + 2, 130, 26);
+            rangeInfo.setBounds (224, ry + 4, baseWidth - 32 - 224, 22);
+            keyboard.setBounds (16, ry + rangeRow, baseWidth - 32, 42);
+            keyboard.setKeyWidth ((float) keyboard.getWidth() / 45.0f);   // A1 to C8 fills the width
+        }
+#else
         keyboard.setBounds (16, 742 + extra + eastRow, baseWidth - 32, 42);
         keyboard.setKeyWidth ((float) keyboard.getWidth() / 36.0f);   // C2 to C7 fills the width
+#endif
     }
 
     WindMorphEditor& editor;
@@ -861,7 +1024,14 @@ public:
     std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> tuningAttachment, tonicAttachment;
 #endif
 
+#if WM_VARIANT >= 3
+    RangeKeyboard keyboard;
+    juce::Label rangeLabel, rangeInfo;
+    juce::ComboBox rangeMode;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> rangeAttachment;
+#else
     juce::MidiKeyboardComponent keyboard;
+#endif
 };
 
 //==============================================================================

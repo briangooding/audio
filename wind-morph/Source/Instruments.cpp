@@ -1,4 +1,5 @@
 #include "Instruments.h"
+#include <cmath>
 
 namespace wm
 {
@@ -228,6 +229,77 @@ const char* traditionNotes (const std::string& name)
         if (name == n)
             return text;
     return "";
+}
+
+//==============================================================================
+bool traditionalRange (const std::string& name, NoteRange& out)
+{
+    // Sounding pitch, C4 = 60 (middle C). Western instruments: the standard
+    // professional range in orchestration references (Adler, Piston), not the
+    // freak extremes. Eastern instruments: the size whose key matches its
+    // tradition above (the lowest note is the one with every hole closed).
+    struct Entry { const char* name; int low, high; const char* basis; };
+    static const std::vector<Entry> table {
+        { "Dizi",        67,  93, "C-key qudi: G4 (all holes closed) to A6" },
+        { "Xiao",        55,  81, "xiao in C: G3 (all holes closed) to A5, about two octaves" },
+        { "Shakuhachi",  62,  86, "1.8 shaku: ro D4 to D6 (kan and daikan)" },
+        { "Bansuri",     57,  86, "bansuri with Sa on D: low Pa A3 to D6, two and a half octaves" },
+        { "Ney",         55,  86, "ney with rast on G: G3 to D6 (three registers)" },
+        { "Duduk",       54,  71, "duduk in A: F#3 to B4, an octave and a fourth" },
+        { "Hulusi",      60,  74, "hulusi in F: C4 to D5, an octave and a second" },
+        { "Bawu",        60,  74, "bawu in F: C4 to D5, the traditional ninth" },
+        { "Sheng",       55,  90, "36-reed soprano sheng: G3 to F#6" },
+        { "Suona",       65,  82, "traditional suona: F4 to Bb5, an octave and a fourth plus" },
+        { "Shehnai",     57,  81, "A3 to A5, two octaves" },
+        { "Hichiriki",   65,  81, "F4 to A5 (gagaku)" },
+
+        { "Flute",       60,  96, "C4 to C7" },
+        { "Piccolo",     74, 108, "D5 to C8 (sounds an octave above written)" },
+        { "Recorder",    65,  91, "alto recorder in F: F4 to G6" },
+        { "Pan Flute",   67, 100, "20-pipe Romanian nai: G4 to E7" },
+        { "Clarinet",    50,  94, "Bb clarinet: D3 to Bb6 (written E3 to C7)" },
+        { "Oboe",        58,  93, "Bb3 to A6" },
+        { "Bassoon",     34,  76, "Bb1 to E5" },
+        { "Alto Sax",    49,  80, "Db3 to Ab5 (written Bb3 to F6)" },
+        { "Trumpet",     52,  82, "Bb trumpet: E3 to Bb5 (written F#3 to C6)" },
+        { "French Horn", 35,  77, "horn in F: B1 to F5 (written F#2 to C6)" },
+        { "Trombone",    40,  77, "tenor trombone: E2 to F5 (pedal notes left out)" },
+    };
+    for (const auto& e : table)
+        if (name == e.name)
+        {
+            out.low = e.low; out.high = e.high; out.basis = e.basis;
+            return true;
+        }
+    return false;
+}
+
+NoteRange heardRange (const NoteRange* a, const NoteRange* b, float morph) noexcept
+{
+    if (a == nullptr && b == nullptr)
+        return {};
+    if (b == nullptr)
+        return *a;
+    if (a == nullptr)
+        return *b;
+
+    const float t = morph < 0.0f ? 0.0f : morph > 1.0f ? 1.0f : morph;
+    NoteRange r;
+    r.low  = (int) std::lround ((float) a->low  + t * (float) (b->low  - a->low));
+    r.high = (int) std::lround ((float) a->high + t * (float) (b->high - a->high));
+    r.basis = t < 0.5f ? a->basis : b->basis;
+    return r;
+}
+
+NoteRange heardRange (const std::string& nameA, bool onA, const std::string& nameB, bool onB, float morph)
+{
+    if (! onA && ! onB)
+        onA = onB = true;   // the plugin keeps at least one on
+
+    NoteRange a, b;
+    const bool useA = onA && traditionalRange (nameA, a);
+    const bool useB = onB && traditionalRange (nameB, b);
+    return heardRange (useA ? &a : nullptr, useB ? &b : nullptr, morph);
 }
 
 } // namespace wm

@@ -16,8 +16,14 @@ format, saved-state type or sound):
   `tradition`, `tuning`, `tonic`, `drone`). Behind `#if WM_VARIANT >= 2` and `PerformanceParams::eastern`;
   the Wind Morph 2 build's output was checked to be bit-identical to before (keep it that way), and western instruments are bit-identical with it on
   (both tested; ornament randomness uses its own RNG so the sound's noise sequence never changes).
+- **Wind Morph 4** (`WM_VARIANT 3`): `Wind Morph 4`, `Wmp4`, `com.windmorph.plugin4`, state type `WindMorph4`.
+  Adds traditional ranges (`wm::traditionalRange` and `wm::heardRange` in `Instruments.cpp`; parameter
+  `range`, Traditional / Any note). Notes outside the range are dropped in `handleMidi` (with their
+  note-offs); the engine and the sound of every note that plays are unchanged from Wind Morph 3. The
+  keyboard (`RangeKeyboard`, A1 to C8) greys out silent keys and marks the ends. `InstrumentDef::lowNote/highNote`
+  are left as they were for the older versions' interface and tests.
 
-The next change is **Wind Morph 4** (`WM_VARIANT 3`, `Wmp4`, `com.windmorph.plugin4`, state type `WindMorph4`).
+The next change is **Wind Morph 5** (`WM_VARIANT 4`, `Wmp5`, `com.windmorph.plugin5`, state type `WindMorph5`).
 
 To add variant N:
 - Give it its own product name ("Wind Morph N"), plugin code (`WmpN`), bundle ID

@@ -2,7 +2,7 @@ cmake_minimum_required(VERSION 3.22)
 
 set(CMAKE_OSX_DEPLOYMENT_TARGET "10.15" CACHE STRING "Minimum macOS version")
 
-project(WindMorph VERSION 3.0.0 LANGUAGES C CXX)
+project(WindMorph VERSION 4.0.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -95,3 +95,4 @@ endfunction()
 wm_add_plugin(WindMorph  "Wind Morph"   Wmp1 "com.windmorph.plugin"  0)
 wm_add_plugin(WindMorph2 "Wind Morph 2" Wmp2 "com.windmorph.plugin2" 1)
 wm_add_plugin(WindMorph3 "Wind Morph 3" Wmp3 "com.windmorph.plugin3" 2)
+wm_add_plugin(WindMorph4 "Wind Morph 4" Wmp4 "com.windmorph.plugin4" 3)

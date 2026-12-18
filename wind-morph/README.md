@@ -111,8 +111,9 @@ that uses an older one keeps loading it and sounding the same.
 | 1 | Wind Morph | Two instruments, morph, 33 factory patches, saved patches, two skins |
 | 2 | Wind Morph 2 | Switch either instrument off; reference recordings of real instruments, blended with or instead of the model; more realistic breath, pitch and body |
 | 3 | Wind Morph 3 | Eastern playing: natural scales with veiled half-holed notes, grace notes, enbai, meend and yuri, each instrument's own body, free reeds, the dimo and the hulusi's drone, optional traditional intonation |
+| 4 | Wind Morph 4 | Traditional ranges: each instrument plays only the notes the real one can, and the keyboard greys out the rest and marks where the range ends |
 
-All three can be installed at once. Patches saved in an older version open in a
+All four can be installed at once. Patches saved in an older version open in a
 newer one (missing settings keep their current values; a version 1 patch turns
 both instruments on); a newer patch opens in an older version with the new
 settings ignored.
@@ -219,6 +220,62 @@ against the model's own behavior (tuning, level, smooth morphs and that each
 effect happens), not against recordings; reference recordings remain the way to
 compare with the real thing.
 
+#### Wind Morph 4
+
+Earlier versions played any key on any instrument: a bassoon would happily play
+C6, a xiao C1. Wind Morph 4 gives every instrument its **traditional range** and
+leaves out notes beyond it, so a part written for the instrument sounds the way
+the real one could play it.
+
+- **A note outside the range is silent.** Its note-off is ignored too, so letting
+  go of a greyed key never stops the note that is sounding.
+- **The keyboard shows the range.** It now runs from A1 to C8 so every range
+  fits. Keys outside the range are greyed out, and an orange bar with the note's
+  name marks the lowest and highest playable notes.
+- **Morphing moves the range.** With both instruments on, the low and high ends
+  move from A's range to B's as the morph moves (Duduk to Clarinet halfway plays
+  E3 to B5). With one instrument off, it's the other's own range. The range in
+  effect when a key goes down decides whether it sounds; a note already sounding
+  keeps playing while the morph moves.
+- **Range: Traditional / Any note.** The new menu beside the keyboard turns the
+  limit off, for when you want a xiao in the bass anyway. The line beside it
+  says what is playable and why.
+
+Ranges are at sounding pitch with middle C as C4 (MIDI 60), the same note names
+as the keyboard. Western instruments use the standard professional range in
+orchestration references (not the extreme notes a few players reach). Eastern
+instruments come in many sizes, so each uses the size whose key matches its
+tradition in Wind Morph 3, with the lowest note being all holes closed:
+
+| Instrument | Range | Size or key |
+| --- | --- | --- |
+| Dizi | G4 to A6 | qudi in C |
+| Xiao | G3 to A5 | xiao in C, about two octaves |
+| Shakuhachi | D4 to D6 | 1.8 shaku (ro on D) |
+| Bansuri | A3 to D6 | Sa on D, low Pa to upper octave, about two and a half octaves |
+| Ney | G3 to D6 | rast on G, three registers |
+| Duduk | F#3 to B4 | duduk in A, an octave and a fourth |
+| Hulusi | C4 to D5 | hulusi in F, an octave and a second |
+| Bawu | C4 to D5 | bawu in F, the traditional ninth |
+| Sheng | G3 to F#6 | 36-reed soprano sheng |
+| Suona | F4 to Bb5 | traditional unkeyed suona |
+| Shehnai | A3 to A5 | two octaves |
+| Hichiriki | F4 to A5 | gagaku |
+| Flute | C4 to C7 | concert flute |
+| Piccolo | D5 to C8 | sounds an octave above written |
+| Recorder | F4 to G6 | alto recorder in F |
+| Pan Flute | G4 to E7 | 20-pipe Romanian nai |
+| Clarinet | D3 to Bb6 | Bb clarinet (written E3 to C7) |
+| Oboe | Bb3 to A6 | |
+| Bassoon | Bb1 to E5 | |
+| Alto Sax | Db3 to Ab5 | written Bb3 to F6 |
+| Trumpet | E3 to Bb5 | Bb trumpet (written F#3 to C6) |
+| French Horn | B1 to F5 | horn in F (written F#2 to C6) |
+| Trombone | E2 to F5 | tenor trombone, pedal notes left out |
+
+Each instrument's card shows its range beside the exciter. The sound of every
+note that does play is exactly as in Wind Morph 3.
+
 ## How to use
 
 Load the plugin in your DAW (see Getting the plugin under Deploy to download a build), then use the controls described below.
@@ -248,6 +305,8 @@ Performance:
   or aftertouch. A breath controller is the most expressive way to play.
 - **Velocity**, **Glide** (legato slide time), **Bend** range, **Mod
   Wheel** (to morph), **Reverb**, **Room**, **Gain**.
+- **Range** (beside the keyboard): *Traditional* plays only the instrument's
+  real range; *Any note* plays every key.
 
 The **on-screen keyboard** plays too. Hover over any control for an
 explanation (the **Tooltips** switch turns these off).
@@ -266,16 +325,16 @@ GCC/Clang). JUCE 8 is downloaded during configuration.
     cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
     cmake --build build --config Release
 
-This builds every version (`WindMorph`, `WindMorph2`, `WindMorph3`). Add `--target
-WindMorph3_VST3` to build just the newest. The plugin ends up in
-`build/WindMorph3_artefacts/Release/VST3` (on macOS an
+This builds every version (`WindMorph`, `WindMorph2`, `WindMorph3`, `WindMorph4`). Add `--target
+WindMorph4_VST3` to build just the newest. The plugin ends up in
+`build/WindMorph4_artefacts/Release/VST3` (on macOS an
 AU is built too). Linux also needs the development packages for ALSA, X11
 (Xext, Xrandr, Xinerama, Xcursor, Xcomposite), FreeType and Fontconfig.
 
 #### Tests
 
-    build/WindMorph3RenderTest_artefacts/Release/WindMorph3RenderTest [output-dir]
-    build/WindMorph3HostCheck_artefacts/Release/WindMorph3HostCheck "build/WindMorph3_artefacts/Release/VST3/Wind Morph 3.vst3"
+    build/WindMorph4RenderTest_artefacts/Release/WindMorph4RenderTest [output-dir]
+    build/WindMorph4HostCheck_artefacts/Release/WindMorph4HostCheck "build/WindMorph4_artefacts/Release/VST3/Wind Morph 4.vst3"
 
 The render test plays every instrument across its range and checks its pitch
 (within 12 cents) and level. It also sweeps every Morphs patch from A to B
@@ -289,7 +348,12 @@ every instrument and morph again with Eastern playing on, checks western
 instruments are bit-identical to Wind Morph 2, and checks each tradition effect:
 veiled meri notes, the ney's traditional neutral third, duduk grace notes (some,
 not all, landing in tune), the hichiriki's enbai, free-reed pitch, and the drone
-following the tonic. Given an output directory it
+following the tonic. For Wind Morph 4 it plays every instrument across its whole
+traditional range (top and bottom notes included) and checks each settles in tune,
+checks a bassoon leaves out C6, F5 and A1 but plays E5 and Bb1, a xiao leaves out
+C1, a silent key's note-off doesn't stop the sounding note, Any note plays
+everything, the range follows the morph and a switched-off instrument, and the
+ranges come back with the project. Given an output directory it
 writes demo recordings and screenshots there. The host check loads the built
 VST3 through a VST3 host and plays a note.
 
@@ -301,14 +365,20 @@ tenth of a second, much as on the real instruments. They settle within a few
 cents. Pitch memory makes later attacks start much closer, but an occasional
 cracked attack can still happen.
 
+Wind Morph 4's traditional ranges reach lower than the old ones, and the model's
+lowest notes are slow to speak: bassoon and horn notes below about E2 take 0.6 to
+0.8 seconds to reach full level (the old range already did this at its bottom),
+and the bassoon's Bb1 can crack after about a second before settling. Higher
+notes speak within about 0.2 seconds.
+
 ### Layout
 
 - `Source/PluginConfig.h`: which version the sources build (`WM_VARIANT`)
 - `Source/WindModel.*`: the physical models, voices, intonation, morph, the
   reference-recording player and Wind Morph 3's Eastern playing (no JUCE, so it
   can be tested on its own)
-- `Source/Instruments.*`: the instrument library, factory patches and the
-  Eastern instruments' traditions
+- `Source/Instruments.*`: the instrument library, factory patches, the
+  Eastern instruments' traditions and Wind Morph 4's traditional ranges
 - `Source/PluginProcessor.*`: parameters, MIDI, reverb, patches, state
 - `Source/PluginEditor.*`: the interface and the two skins
 
@@ -325,9 +395,9 @@ with one of those.
 Every push that changes this folder builds Wind Morph for Windows
 (`.github/workflows/wind-morph.yml` at the repository root; it can also be run
 by hand from the **Actions** tab). Open the latest **Wind Morph** run under the
-**Actions** tab and download `WindMorph3-Windows` (the newest version only;
-earlier builds stay available in older runs). It contains `Wind Morph 3.vst3`, the standalone
-`Wind Morph 3.exe`, and a `Demos` folder with recordings of the instruments and
+**Actions** tab and download `WindMorph4-Windows` (the newest version only;
+earlier builds stay available in older runs). It contains `Wind Morph 4.vst3`, the standalone
+`Wind Morph 4.exe`, and a `Demos` folder with recordings of the instruments and
 morphs made by the test run. Copy the `.vst3` to:
 
 `C:\Program Files\Common Files\VST3`, then rescan plugins in your DAW. The
