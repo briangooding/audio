@@ -763,6 +763,10 @@ public:
             }
             else
                 instrumentInfo[s].setText ({}, juce::dontSendNotification);
+#if WM_VARIANT >= 4
+            if (wm::findRadiation (name.toStdString()) != nullptr)
+                facts << "   |   measured";
+#endif
             if (processor.isSlotEdited (s))
                 facts << "   |   edited";
             instrumentFacts[s].setText (facts, juce::dontSendNotification);

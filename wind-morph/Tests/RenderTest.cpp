@@ -877,6 +877,146 @@ namespace
     }
 #endif
 
+#if WM_VARIANT >= 4
+    /** Energy of harmonics 1..K of `hz` in a steady stretch (Goertzel), as a centroid in harmonics. */
+    double goertzelCentroid (const std::vector<float>& x, int start, int len, double sr, double hz, int K = 16)
+    {
+        double num = 0.0, den = 0.0;
+        for (int k = 1; k <= K && k * hz < sr * 0.45; ++k)
+        {
+            const double w = 2.0 * juce::MathConstants<double>::pi * k * hz / sr, c = 2.0 * std::cos (w);
+            double s1 = 0.0, s2 = 0.0;
+            for (int i = 0; i < len; ++i)
+            {
+                const double win = 0.5 - 0.5 * std::cos (2.0 * juce::MathConstants<double>::pi * i / (len - 1));
+                const double s0 = x[(size_t) (start + i)] * win + c * s1 - s2;
+                s2 = s1; s1 = s0;
+            }
+            const double e = s1 * s1 + s2 * s2 - c * s1 * s2;
+            num += k * e; den += e;
+        }
+        return den > 0.0 ? num / den : 0.0;
+    }
+
+    std::vector<float> renderNote (const char* name, int note, bool measured, double seconds, float vel = 1.0f)
+    {
+        const auto& def = wm::instrumentLibrary()[(size_t) wm::findInstrument (name)];
+        auto perf = perfFor (3);
+        perf.measured = measured;
+        wm::WindEngine e;
+        e.prepare (48000.0);
+        setUp (e, def, def, perf);
+        e.setRadiations (wm::findRadiation (name), wm::findRadiation (name));
+        e.reset();
+        e.noteOn (note, vel);
+        std::vector<float> out ((size_t) (48000.0 * seconds));
+        for (size_t i = 0; i < out.size(); i += 256)
+            e.render (out.data() + i, (int) juce::jmin<size_t> (256, out.size() - i));
+        return out;
+    }
+
+    void testVersion5()
+    {
+        std::cout << "Wind Morph 5: measured radiation" << std::endl;
+        const double sr = 48000.0;
+        const char* fitted[] { "Oboe", "Bassoon", "Alto Sax", "French Horn", "Trumpet", "Trombone" };
+
+        bool all = true;
+        for (auto* n : fitted) all = all && wm::findRadiation (n) != nullptr;
+        check (all, "the six measured instruments have a radiation");
+        check (wm::findRadiation ("Flute") == nullptr && wm::findRadiation ("Clarinet") == nullptr && wm::findRadiation ("Dizi") == nullptr,
+               "flute, clarinet and the Eastern instruments have none");
+
+        // Off, or on an instrument with none, nothing changes.
+        check (renderNote ("Trumpet", 67, false, 0.8) == renderNote ("Trumpet", 67, false, 0.8), "rendering is repeatable");
+        {
+            const auto& def = wm::instrumentLibrary()[(size_t) wm::findInstrument ("Trumpet")];
+            wm::WindEngine e;
+            e.prepare (sr);
+            setUp (e, def, def, perfFor (3));   // no radiation given at all: Wind Morph 4
+            e.reset();
+            e.noteOn (67, 1.0f);
+            std::vector<float> plain ((size_t) (sr * 0.8));
+            for (size_t i = 0; i < plain.size(); i += 256)
+                e.render (plain.data() + i, (int) juce::jmin<size_t> (256, plain.size() - i));
+            check (plain == renderNote ("Trumpet", 67, false, 0.8), "with it off, a measured instrument is bit-identical to Wind Morph 4");
+        }
+        check (renderNote ("Flute", 72, true, 0.8) == renderNote ("Flute", 72, false, 0.8), "with it on, an instrument with none is bit-identical");
+
+        // On: richer in harmonics (the real instruments' centroids were 2.6 to 9 harmonics on these notes; the old model's 1.0 to 1.2).
+        for (auto [name, note] : std::vector<std::pair<const char*, int>> { { "Trumpet", 62 }, { "Trombone", 52 }, { "Bassoon", 49 }, { "French Horn", 52 } })
+        {
+            const auto a = renderNote (name, note, false, 1.8), b = renderNote (name, note, true, 1.8);
+            const double ca = goertzelCentroid (a, (int) (sr * 1.3), (int) (sr * 0.3), sr, midiHz (note));
+            const double cb = goertzelCentroid (b, (int) (sr * 1.3), (int) (sr * 0.3), sr, midiHz (note));
+            check (cb > ca * 1.6 && cb > 2.0, juce::String (name) + " " + juce::MidiMessage::getMidiNoteName (note, true, true, 4)
+                                                + " is brighter, like the real one (centroid " + juce::String (ca, 1) + " -> " + juce::String (cb, 1) + " harmonics)");
+        }
+
+        // Still in tune across each traditional range, and every note as loud as in Wind Morph 4.
+        int notes = 0, bad = 0;
+        juce::String detail;
+        double quietest = 1.0, loudest = 0.0;
+        for (auto* name : fitted)
+        {
+            wm::NoteRange r;
+            wm::traditionalRange (name, r);
+            for (int n = r.low + 2; n <= r.high; n += 4)
+            {
+                const auto x = renderNote (name, n, true, 1.8, 0.8f);
+                const double rms = rmsOf (x, (int) (sr * 1.5), (int) (sr * 0.25));
+                const double before = rmsOf (renderNote (name, n, false, 1.8, 0.8f), (int) (sr * 1.5), (int) (sr * 0.25));
+                const double change = 20.0 * std::log10 ((rms + 1e-9) / (before + 1e-9));
+                const double cents = 1200.0 * std::log2 (detectPitch (x, (int) (sr * 1.5), sr, midiHz (n)) / midiHz (n));
+                ++notes;
+                quietest = juce::jmin (quietest, rms); loudest = juce::jmax (loudest, rms);
+                if (rms < 0.03 || std::abs (change) > 3.5 || std::abs (cents) > 12.0)
+                {
+                    ++bad;
+                    detail << " " << name << " " << juce::MidiMessage::getMidiNoteName (n, true, true, 4) << "=" << juce::String (cents, 0)
+                           << "c/" << juce::String (change, 1) << "dB";
+                }
+            }
+        }
+        if (bad > 0) std::cout << "        off:" << detail << std::endl;
+        std::cout << "        levels " << juce::String (quietest, 2) << " to " << juce::String (loudest, 2) << std::endl;
+        check (bad * 100 <= notes * 2, "at least 98% of " + juce::String (notes) + " measured notes in tune and within 3.5 dB of Wind Morph 4's loudness ("
+                                           + juce::String (bad) + " off)");
+
+        // Morphing between two measured instruments stays smooth.
+        {
+            const auto& a = wm::instrumentLibrary()[(size_t) wm::findInstrument ("Trumpet")];
+            const auto& b = wm::instrumentLibrary()[(size_t) wm::findInstrument ("French Horn")];
+            auto perf = perfFor (3);
+            perf.measured = true;
+            wm::WindEngine e;
+            e.prepare (sr);
+            setUp (e, a, b, perf);
+            e.setRadiations (wm::findRadiation ("Trumpet"), wm::findRadiation ("French Horn"));
+            e.reset();
+            e.setMorph (0.0f);
+            e.noteOn (62, 0.85f);
+            std::vector<float> out ((size_t) (sr * 5.0));
+            for (size_t i = 0; i < out.size(); i += 256)
+            {
+                const double t = (double) i / sr;
+                e.setMorph ((float) juce::jlimit (0.0, 1.0, (t - 1.0) / 3.0));
+                e.render (out.data() + i, (int) juce::jmin<size_t> (256, out.size() - i));
+            }
+            double worst = 0.0, lo = 1.0;
+            const int step = (int) (sr * 0.04);
+            for (int i = (int) (sr * 0.8); i + 2 * step < (int) out.size(); i += step)
+            {
+                const double r1 = rmsOf (out, i, step), r2 = rmsOf (out, i + step, step);
+                lo = juce::jmin (lo, r2);
+                worst = juce::jmax (worst, std::abs (20.0 * std::log10 ((r2 + 1e-9) / (r1 + 1e-9))));
+            }
+            check (worst < 3.0 && lo > 0.03, "Trumpet to French Horn morphs smoothly with both measured (worst step "
+                                                 + juce::String (worst, 2) + " dB)");
+        }
+    }
+#endif
+
     void testEditor (const juce::File& outDir)
     {
         std::cout << "Editor" << std::endl;
@@ -933,6 +1073,9 @@ int main (int argc, char* argv[])
 #endif
 #if WM_VARIANT >= 3
     testVersion4();
+#endif
+#if WM_VARIANT >= 4
+    testVersion5();
 #endif
     testEditor (outDir);
 

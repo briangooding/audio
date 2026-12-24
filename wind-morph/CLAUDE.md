@@ -22,8 +22,14 @@ format, saved-state type or sound):
   note-offs); the engine and the sound of every note that plays are unchanged from Wind Morph 3. The
   keyboard (`RangeKeyboard`, A1 to C8) greys out silent keys and marks the ends. `InstrumentDef::lowNote/highNote`
   are left as they were for the older versions' interface and tests.
+- **Wind Morph 5** (`WM_VARIANT 4`): `Wind Morph 5`, `Wmp5`, `com.windmorph.plugin5`, state type `WindMorph5`.
+  Adds measured radiation (`wm::Radiation`, `findRadiation` in `Instruments.cpp`, fitted with
+  `tools/measure/` to the University of Iowa recordings): a filter chain per instrument on the model's
+  output, blended by the morph, with each note brought back to its Wind Morph 4 loudness. Behind
+  `PerformanceParams::measured`; off, and for instruments without one, the output is bit-identical to
+  Wind Morph 4 (tested). No new parameters.
 
-The next change is **Wind Morph 5** (`WM_VARIANT 4`, `Wmp5`, `com.windmorph.plugin5`, state type `WindMorph5`).
+The next change is **Wind Morph 6** (`WM_VARIANT 5`, `Wmp6`, `com.windmorph.plugin6`, state type `WindMorph6`).
 
 To add variant N:
 - Give it its own product name ("Wind Morph N"), plugin code (`WmpN`), bundle ID

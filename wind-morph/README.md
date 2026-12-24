@@ -112,8 +112,9 @@ that uses an older one keeps loading it and sounding the same.
 | 2 | Wind Morph 2 | Switch either instrument off; reference recordings of real instruments, blended with or instead of the model; more realistic breath, pitch and body |
 | 3 | Wind Morph 3 | Eastern playing: natural scales with veiled half-holed notes, grace notes, enbai, meend and yuri, each instrument's own body, free reeds, the dimo and the hulusi's drone, optional traditional intonation |
 | 4 | Wind Morph 4 | Traditional ranges: each instrument plays only the notes the real one can, and the keyboard greys out the rest and marks where the range ends |
+| 5 | Wind Morph 5 | Measured radiation: oboe, bassoon, alto sax, horn, trumpet and trombone filtered to match recordings of the real instruments |
 
-All four can be installed at once. Patches saved in an older version open in a
+All five can be installed at once. Patches saved in an older version open in a
 newer one (missing settings keep their current values; a version 1 patch turns
 both instruments on); a newer patch opens in an older version with the new
 settings ignored.
@@ -276,6 +277,69 @@ tradition in Wind Morph 3, with the lowest note being all holes closed:
 Each instrument's card shows its range beside the exciter. The sound of every
 note that does play is exactly as in Wind Morph 3.
 
+#### Wind Morph 5
+
+Wind Morph 5 compares the model with recordings of real instruments and corrects
+it where the recordings show it is wrong.
+
+**What the comparison found.** Played loud, a real trumpet, trombone or bassoon
+puts much of its energy into its upper harmonics: their brightness (the
+harmonics' centre of gravity) sits 3 to 11 harmonics up in the low register.
+The model sat at 1.0 to 1.3 on almost every note, close to a pure tone, and
+its oboe and bassoon had almost no even harmonics, so they sounded like
+clarinets. The instrument knobs couldn't fix this: turned all the way, they
+barely moved the spectrum, and pushing them further made notes jump to an
+overtone.
+
+**What changed.** What a real instrument sounds like depends a lot on fixed
+resonances in its bell and body: the bassoon's around 500 Hz, the brass's
+broad peak higher up. Those also explain why low notes sound brighter than
+high ones. Wind Morph 5 fits one such filter per instrument to the recordings
+and runs it on the model's output. It follows the morph (A's filter blending
+into B's), and each note is brought back to its Wind Morph 4 loudness, so
+the tone changes but not the balance between low and high notes. Reference
+recordings aren't filtered. The card shows "measured" on instruments that have
+the filter.
+
+How close each instrument is to the recordings: a combined distance over
+harmonic balance, brightness and breath noise, averaged over 7 or 8 notes
+spanning the range (lower is closer; 0 would be identical):
+
+| Instrument | Wind Morph 4 | Wind Morph 5 |
+| --- | --- | --- |
+| Trumpet | 27.3 | 8.9 |
+| Trombone | 46.2 | 14.7 |
+| French Horn | 27.4 | 11.5 |
+| Alto Sax | 32.4 | 18.4 |
+| Bassoon | 33.1 | 21.3 |
+| Oboe | 34.1 | 22.5 |
+| Clarinet | 27.4 | 27.4 (unchanged) |
+| Flute | 15.7 | 15.7 (unchanged) |
+
+Breath noise between the harmonics now matches the real instruments' level too
+(it was 10 to 25 dB too clean). Each filter was also checked on notes it was not
+fitted to, with the same improvement, so it describes the instrument rather than
+the particular notes.
+
+**Left as they were:** the flute (already the closest, and the filter made it
+worse), the clarinet (what's wrong is its odd/even harmonic balance, which a
+filter can't create), piccolo, recorder and pan flute (no recordings), and the
+Eastern instruments. Recordings for them couldn't be fetched this time:
+Wikimedia Commons refuses automated requests from the build machine's network
+and Freesound blocks downloads without an account. YouTube was not used: copying
+its audio breaks its terms of service and the performances are copyrighted.
+Their Wind Morph 4 sound is unchanged (checked bit for bit).
+
+**Not yet matched:** attacks (real notes speak in 10 to 100 ms at the low end
+where the model takes 100 to 600 ms), the clarinet's harmonic balance, and soft
+dynamics (the recordings are all ff).
+
+The source recordings are the University of Iowa Electronic Music Studios'
+Musical Instrument Samples (free for any use). They are not part of this
+repository; only the fitted numbers are. `tools/measure/` has the scripts that
+download them, measure both and fit the filters, so the comparison can be run
+again or extended to more instruments.
+
 ## How to use
 
 Load the plugin in your DAW (see Getting the plugin under Deploy to download a build), then use the controls described below.
@@ -325,16 +389,16 @@ GCC/Clang). JUCE 8 is downloaded during configuration.
     cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
     cmake --build build --config Release
 
-This builds every version (`WindMorph`, `WindMorph2`, `WindMorph3`, `WindMorph4`). Add `--target
-WindMorph4_VST3` to build just the newest. The plugin ends up in
-`build/WindMorph4_artefacts/Release/VST3` (on macOS an
+This builds every version (`WindMorph` to `WindMorph5`). Add `--target
+WindMorph5_VST3` to build just the newest. The plugin ends up in
+`build/WindMorph5_artefacts/Release/VST3` (on macOS an
 AU is built too). Linux also needs the development packages for ALSA, X11
 (Xext, Xrandr, Xinerama, Xcursor, Xcomposite), FreeType and Fontconfig.
 
 #### Tests
 
-    build/WindMorph4RenderTest_artefacts/Release/WindMorph4RenderTest [output-dir]
-    build/WindMorph4HostCheck_artefacts/Release/WindMorph4HostCheck "build/WindMorph4_artefacts/Release/VST3/Wind Morph 4.vst3"
+    build/WindMorph5RenderTest_artefacts/Release/WindMorph5RenderTest [output-dir]
+    build/WindMorph5HostCheck_artefacts/Release/WindMorph5HostCheck "build/WindMorph5_artefacts/Release/VST3/Wind Morph 5.vst3"
 
 The render test plays every instrument across its range and checks its pitch
 (within 12 cents) and level. It also sweeps every Morphs patch from A to B
@@ -353,7 +417,12 @@ traditional range (top and bottom notes included) and checks each settles in tun
 checks a bassoon leaves out C6, F5 and A1 but plays E5 and Bb1, a xiao leaves out
 C1, a silent key's note-off doesn't stop the sounding note, Any note plays
 everything, the range follows the morph and a switched-off instrument, and the
-ranges come back with the project. Given an output directory it
+ranges come back with the project. For Wind Morph 5 it checks the filter is
+bit-identical to Wind Morph 4 when off and on instruments without one, that
+trumpet, trombone, bassoon and horn get brighter like the real ones, that
+every measured instrument stays in tune across its range with each note within
+3.5 dB of its Wind Morph 4 loudness, and that morphing between two measured
+instruments stays smooth. Given an output directory it
 writes demo recordings and screenshots there. The host check loads the built
 VST3 through a VST3 host and plays a note.
 
@@ -378,7 +447,10 @@ notes speak within about 0.2 seconds.
   reference-recording player and Wind Morph 3's Eastern playing (no JUCE, so it
   can be tested on its own)
 - `Source/Instruments.*`: the instrument library, factory patches, the
-  Eastern instruments' traditions and Wind Morph 4's traditional ranges
+  Eastern instruments' traditions, Wind Morph 4's traditional ranges and
+  Wind Morph 5's measured radiation
+- `tools/measure/`: scripts that compare the model with recordings and fit
+  the measured radiation (see its README)
 - `Source/PluginProcessor.*`: parameters, MIDI, reverb, patches, state
 - `Source/PluginEditor.*`: the interface and the two skins
 
@@ -395,9 +467,9 @@ with one of those.
 Every push that changes this folder builds Wind Morph for Windows
 (`.github/workflows/wind-morph.yml` at the repository root; it can also be run
 by hand from the **Actions** tab). Open the latest **Wind Morph** run under the
-**Actions** tab and download `WindMorph4-Windows` (the newest version only;
-earlier builds stay available in older runs). It contains `Wind Morph 4.vst3`, the standalone
-`Wind Morph 4.exe`, and a `Demos` folder with recordings of the instruments and
+**Actions** tab and download `WindMorph5-Windows` (the newest version only;
+earlier builds stay available in older runs). It contains `Wind Morph 5.vst3`, the standalone
+`Wind Morph 5.exe`, and a `Demos` folder with recordings of the instruments and
 morphs made by the test run. Copy the `.vst3` to:
 
 `C:\Program Files\Common Files\VST3`, then rescan plugins in your DAW. The

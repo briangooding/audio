@@ -19,14 +19,21 @@
                      notes the real one can (no bassoon C6, no xiao C1); the
                      keyboard greys out the keys outside the range and marks
                      where it cuts off.
+    4  Wind Morph 5  adds measured radiation: oboe, bassoon, alto sax, horn,
+                     trumpet and trombone pass through a filter fitted to
+                     recordings of the real instruments, so their harmonics
+                     (the bell's and reed's resonances) match the real ones.
 */
 #ifndef WM_VARIANT
- #define WM_VARIANT 3
+ #define WM_VARIANT 4
 #endif
 
 namespace PluginConfig
 {
-#if WM_VARIANT >= 3
+#if WM_VARIANT >= 4
+    constexpr const char* displayName = "Wind Morph 5";
+    constexpr const char* stateType = "WindMorph5";
+#elif WM_VARIANT >= 3
     constexpr const char* displayName = "Wind Morph 4";
     constexpr const char* stateType = "WindMorph4";
 #elif WM_VARIANT >= 2

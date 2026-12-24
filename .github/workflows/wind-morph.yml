@@ -13,9 +13,9 @@ permissions:
 # Only the newest plugin is built and shipped, for Windows only. When a new
 # version is added, change these three lines.
 env:
-  PLUGIN_TARGET: WindMorph4
-  PLUGIN_NAME: Wind Morph 4
-  ARTIFACT_NAME: WindMorph4-Windows
+  PLUGIN_TARGET: WindMorph5
+  PLUGIN_NAME: Wind Morph 5
+  ARTIFACT_NAME: WindMorph5-Windows
 
 jobs:
   build:

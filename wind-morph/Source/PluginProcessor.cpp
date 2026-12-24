@@ -599,6 +599,10 @@ void WindMorphProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::M
     perf.drone = droneParam->load();
     engine.setTraditions (traditions[0].load (std::memory_order_acquire), traditions[1].load (std::memory_order_acquire));
 #endif
+#if WM_VARIANT >= 4
+    perf.measured = true;
+    engine.setRadiations (radiations[0].load (std::memory_order_acquire), radiations[1].load (std::memory_order_acquire));
+#endif
     engine.setPerformance (perf);
     engine.setInstruments (readSlot (0), readSlot (1));
 
@@ -685,6 +689,10 @@ void WindMorphProcessor::updateTraditions()
 {
     for (int slot = 0; slot < 2; ++slot)
         traditions[(size_t) slot].store (wm::findTradition (getSlotName (slot).toStdString()), std::memory_order_release);
+#if WM_VARIANT >= 4
+    for (int slot = 0; slot < 2; ++slot)
+        radiations[(size_t) slot].store (wm::findRadiation (getSlotName (slot).toStdString()), std::memory_order_release);
+#endif
 #if WM_VARIANT >= 3
     for (int slot = 0; slot < 2; ++slot)
     {

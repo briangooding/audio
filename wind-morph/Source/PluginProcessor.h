@@ -181,6 +181,9 @@ private:
     std::atomic<float>* traditionParam = nullptr, *tuningParam = nullptr, *tonicParam = nullptr, *droneParam = nullptr;
     void updateTraditions();
 #endif
+#if WM_VARIANT >= 4
+    std::array<std::atomic<const wm::Radiation*>, 2> radiations {};
+#endif
 #if WM_VARIANT >= 3
     std::array<std::atomic<int>, 2> slotRanges { { -1, -1 } };   // low * 256 + high, or -1 for no known range
     std::atomic<float>* rangeParam = nullptr;

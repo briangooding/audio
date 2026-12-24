@@ -51,6 +51,10 @@ const Tradition* findTradition (const std::string& instrumentName);
 /** A one-line summary of an instrument's tradition for the interface, or "". */
 const char* traditionNotes (const std::string& instrumentName);
 
+/** Wind Morph 5: the measured radiation of a built-in instrument (fitted to
+    recordings of the real one), or null where none was measured. */
+const Radiation* findRadiation (const std::string& instrumentName);
+
 /** Wind Morph 4: the notes a real instrument can play, sounding pitch, as
     MIDI notes (C4 = 60). Notes outside are silent. */
 struct NoteRange

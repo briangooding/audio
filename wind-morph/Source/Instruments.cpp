@@ -302,4 +302,51 @@ NoteRange heardRange (const std::string& nameA, bool onA, const std::string& nam
     return heardRange (useA ? &a : nullptr, useB ? &b : nullptr, morph);
 }
 
+//==============================================================================
+const Radiation* findRadiation (const std::string& name)
+{
+    // Fitted to the University of Iowa Electronic Music Studios' recordings of
+    // each instrument (ff, close-miked, 7 or 8 notes spanning the range): the
+    // filter that best turns the model's harmonics into the real ones. The
+    // comment is the mean timbre distance before and after (lower is closer).
+    // Flute, Clarinet, Piccolo and Recorder: the filter didn't help or there
+    // were no recordings. Eastern instruments: no recordings could be fetched yet.
+    const auto make = [] (float hpHz, float hpQ, float f1, float g1, float q1, float f2, float g2, float q2,
+                          float f3, float g3, float q3, float lpHz, float lpQ)
+    {
+        Radiation r;
+        r.hpHz = hpHz; r.hpQ = hpQ;
+        r.peakHz = { f1, f2, f3 }; r.peakDb = { g1, g2, g3 }; r.peakQ = { q1, q2, q3 };
+        r.lpHz = lpHz; r.lpQ = lpQ;
+        return r;
+    };
+    struct Entry { const char* name; Radiation r; float trimLow; std::array<float, 8> trimDb; };
+    // Then the loudness trim: the first note it was measured at and the dB every 6 semitones up.
+    //                                  high-pass    peak 1                 peak 2                 peak 3                 low-pass
+    static const std::vector<Entry> table {
+        { "Oboe",        make (  69, 0.50f,  287, -18.0f, 0.40f, 1269,  13.4f, 0.63f, 4564,  17.7f, 0.40f, 12337, 1.20f), 58, { 2.2f, -2.2f, -6.3f, -1.5f, 0.3f, 0.2f, 0.2f, 0.2f } },   // 34.1 -> 22.5
+        { "Bassoon",     make (  69, 0.50f,  437,  17.2f, 0.82f,  906,  18.0f, 0.48f, 3990,  17.8f, 0.40f, 12129, 1.20f), 34, { 7.1f, 9.7f, 5.2f, -0.0f, 2.4f, 0.6f, 0.0f, -0.1f } },   // 33.1 -> 21.3
+        { "Alto Sax",    make ( 110, 0.50f,  195, -18.0f, 0.63f, 1520,   5.6f, 1.22f, 2411,   5.7f, 2.55f, 12115, 1.20f), 49, { 2.8f, 3.3f, 0.1f, -2.1f, -0.9f, 0.4f, 0.5f, 0.5f } },   // 32.4 -> 18.4
+        { "French Horn", make ( 156, 0.50f,  203, -18.0f, 0.71f, 1658,  -3.0f, 1.53f, 3323,  -4.2f, 1.42f, 11652, 1.20f), 35, { 2.3f, 0.4f, -1.1f, -1.9f, -1.1f, 0.1f, 0.2f, 0.0f } },   // 27.4 -> 11.5
+        { "Trumpet",     make (  62, 0.50f,  300, -18.0f, 0.42f, 1200,  14.1f, 0.43f, 4356,  18.0f, 0.40f, 11797, 1.20f), 52, { -2.2f, -5.0f, -6.1f, -5.9f, -2.9f, -0.3f, -0.3f, -0.3f } },   // 27.3 -> 8.8
+        { "Trombone",    make (  75, 0.50f,  236, -18.0f, 0.50f, 1903,  13.9f, 0.40f, 6719,  10.2f, 0.40f, 13136, 1.20f), 40, { 0.1f, 0.4f, -1.1f, -3.5f, -4.2f, -3.4f, -1.4f, -1.2f } },   // 46.2 -> 14.6
+    };
+    static const std::vector<Radiation> radiations = []
+    {
+        std::vector<Radiation> v;
+        for (const auto& e : table)
+        {
+            auto r = e.r;
+            r.trimLow = e.trimLow;
+            r.trimDb = e.trimDb;
+            v.push_back (r);
+        }
+        return v;
+    }();
+    for (size_t i = 0; i < table.size(); ++i)
+        if (name == table[i].name)
+            return &radiations[i];
+    return nullptr;
+}
+
 } // namespace wm

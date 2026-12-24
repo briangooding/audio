@@ -160,6 +160,14 @@ namespace dsp
         setNormalised (*this, 1 + alpha * A, -2 * c, 1 - alpha * A, 1 + alpha / A, -2 * c, 1 - alpha / A);
     }
 
+    double Biquad::powerAt (double sr, double hz) const noexcept
+    {
+        const double w = 2.0 * (double) pi * hz / sr, c1 = std::cos (w), s1 = std::sin (w), c2 = std::cos (2 * w), s2 = std::sin (2 * w);
+        const double nr = b0 + b1 * c1 + b2 * c2, ni = -(b1 * s1 + b2 * s2);
+        const double dr = 1.0 + a1 * c1 + a2 * c2, di = -(a1 * s1 + a2 * s2);
+        return (nr * nr + ni * ni) / std::max (1.0e-30, dr * dr + di * di);
+    }
+
     void Biquad::setBandPass (double sr, double f, double q) noexcept
     {
         const double w = 2.0 * (double) pi * safeFreq (sr, f) / sr;
@@ -287,6 +295,7 @@ void WindVoice::prepare (double sampleRate, uint32_t seed)
 
 void WindVoice::reset()
 {
+    radNow = {};
     active = gate = false;
     fresh = true;
     envelope = pressure = fadeGain = chiffEnv = 0.0f;
@@ -687,6 +696,59 @@ void WindVoice::easternBlock (const ControlFrame& c, float blockSeconds) noexcep
     east.tuneCents = tuneSmooth;
 }
 
+void WindVoice::updateRadiation (const ControlFrame& c) noexcept
+{
+    for (size_t k = 0; k < 2; ++k)
+    {
+        const Radiation* r = c.perf.measured ? c.radiation[k] : nullptr;
+        if (r == radNow[k])
+            continue;
+        radNow[k] = r;
+        if (r == nullptr)
+            continue;
+        auto& f = radFilter[k];
+        f[0].setHighPass (sr, r->hpHz, r->hpQ);
+        f[1].setHighPass (sr, r->hpHz, r->hpQ);
+        for (size_t i = 0; i < 3; ++i)
+            f[2 + i].setPeak (sr, r->peakHz[i], r->peakQ[i], r->peakDb[i]);
+        f[5].setLowPass (sr, r->lpHz, r->lpQ);
+        for (auto& b : f)
+            b.reset();
+        radPitch = -1000.0f;   // work out the loudness again, and jump straight to it
+    }
+
+    // Keep each note's loudness: the filter's effect on a typical model tone at
+    // this pitch (harmonic k at 1/k^2, about the model's own falling spectrum).
+    if ((radNow[0] != nullptr || radNow[1] != nullptr) && std::abs (currentPitch - radPitch) > 0.05f)
+    {
+        const bool snap = radPitch < -100.0f;
+        radPitch = currentPitch;
+        const double f0 = (double) midiToHz (currentPitch);
+        for (size_t k = 0; k < 2; ++k)
+        {
+            if (radNow[k] == nullptr)
+                continue;
+            double plain = 0.0, through = 0.0;
+            for (int h = 1; h <= 24 && h * f0 < 0.45 * sr; ++h)
+            {
+                const double a2 = 1.0 / ((double) h * h * h * h);
+                double g = 1.0;
+                for (const auto& b : radFilter[k])
+                    g *= b.powerAt (sr, h * f0);
+                plain += a2;
+                through += a2 * g;
+            }
+            const auto& r = *radNow[k];
+            const float pos = std::clamp ((currentPitch - r.trimLow) / 6.0f, 0.0f, 7.0f);
+            const int i = std::min (6, (int) pos);
+            const float trim = r.trimDb[(size_t) i] + (pos - (float) i) * (r.trimDb[(size_t) i + 1] - r.trimDb[(size_t) i]);
+            radGainTarget[k] = (float) std::sqrt (plain / std::max (1.0e-12, through)) * std::pow (10.0f, trim / 20.0f);
+            if (snap)
+                radGain[k] = radGainTarget[k];
+        }
+    }
+}
+
 void WindVoice::render (float* out, int numSamples, const ControlFrame& c,
                         std::array<std::array<float, 128>, numExciters>& tuning) noexcept
 {
@@ -694,6 +756,8 @@ void WindVoice::render (float* out, int numSamples, const ControlFrame& c,
     if (! active)
         return;
 
+    updateRadiation (c);
+    const bool radiating = radNow[0] != nullptr || radNow[1] != nullptr;
     const auto& p = c.inst;
     const float blockSeconds = (float) numSamples / (float) sr;
 
@@ -917,6 +981,25 @@ void WindVoice::render (float* out, int numSamples, const ControlFrame& c,
         y += airAmt * 0.09f * (envelope * pressure + 0.6f * chiffEnv * chiffAmt) * airBP.process (n) * airPulse;
 
         y = outDC.process (outLP.process (y));
+
+        // Wind Morph 5: the sound as it leaves the real instrument, A's and B's blended.
+        if (radiating)
+        {
+            float s = 0.0f;
+            for (size_t k = 0; k < 2; ++k)
+            {
+                float yk = y;
+                if (radNow[k] != nullptr)
+                {
+                    for (auto& f : radFilter[k])
+                        yk = f.process (yk);
+                    radGain[k] += (radGainTarget[k] - radGain[k]) * 0.002f;
+                    yk *= radGain[k];
+                }
+                s += c.slotWeight[k] * yk;
+            }
+            y = s;
+        }
 
         // The recordings follow the same breath, level and release as the model.
         float yr = 0.0f;
@@ -1347,6 +1430,8 @@ void WindEngine::render (float* out, int numSamples) noexcept
         frame.slotWeight = { 1.0f - morph, morph };
         if (perf.eastern)
             frame.tradition = { slotOn[0] ? tradition[0] : nullptr, slotOn[1] ? tradition[1] : nullptr };
+        if (perf.measured)
+            frame.radiation = { slotOn[0] ? radiation[0] : nullptr, slotOn[1] ? radiation[1] : nullptr };
 
         for (auto& v : voices)
             v.render (out + start, n, frame, tuning);

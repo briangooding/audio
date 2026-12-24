@@ -79,6 +79,10 @@ struct PerformanceParams
     bool  traditionalTuning = false;
     int   tonic         = -1;      // pitch class 0..11, or -1 for each instrument's own key
     float drone         = 0.5f;    // 0..1 level of a built-in drone pipe (hulusi)
+
+    /** Wind Morph 5's measured radiation (see Radiation). Off, the sound is
+        exactly Wind Morph 4's; instruments without one sound the same either way. */
+    bool  measured      = false;
 };
 
 //==============================================================================
@@ -106,6 +110,26 @@ struct Tradition
     float dimo = 0.0f;                // a membrane whose buzz grows with the breath (the dizi)
     float drone = 0.0f;               // level of a drone pipe on the tonic (the hulusi)
     int droneNote = 60;               // the drone's pitch, moved to the chosen tonic when there is one
+};
+
+//==============================================================================
+/** Wind Morph 5: how a real instrument's sound leaves it, measured. A fixed
+    filter fitted so the model's harmonics match recordings of the real
+    instrument across its range (the bell's and the reed's resonances, which
+    also make low notes brighter than high ones). Two equal high-pass stages,
+    three peaks and a low-pass. Each note is then brought back to the loudness
+    it had without the filter, so only the tone changes, not the balance
+    between low and high notes. */
+struct Radiation
+{
+    float hpHz = 60.0f, hpQ = 0.5f;
+    std::array<float, 3> peakHz { 500.0f, 1500.0f, 4000.0f }, peakDb {}, peakQ { 1.0f, 1.0f, 1.0f };
+    float lpHz = 12000.0f, lpQ = 0.7f;
+
+    // What's left of the loudness change, measured every 6 semitones from trimLow
+    // (dB, added back), so every note keeps exactly its Wind Morph 4 loudness.
+    float trimLow = 60.0f;
+    std::array<float, 8> trimDb {};
 };
 
 //==============================================================================
@@ -197,6 +221,9 @@ namespace dsp
         void reset() noexcept { z1 = z2 = 0.0f; }
 
         void setPeak (double sr, double f, double q, double gainDb) noexcept;
+
+        /** |H|^2 at a frequency (for working out a filter's effect on a tone). */
+        double powerAt (double sr, double hz) const noexcept;
         void setBandPass (double sr, double f, double q) noexcept;
         void setHighPass (double sr, double f, double q) noexcept;
         void setLowPass (double sr, double f, double q) noexcept;
@@ -233,6 +260,9 @@ struct ControlFrame
 
     // Wind Morph 3: each slot's tradition, or null (western, or Eastern playing off).
     std::array<const Tradition*, 2> tradition {};
+
+    // Wind Morph 5: each slot's measured radiation, or null (none measured, or off).
+    std::array<const Radiation*, 2> radiation {};
 };
 
 /** Keeps a waveguide in tune the way a player does by ear: it measures the
@@ -411,6 +441,13 @@ private:
     } east;
     dsp::Noise ornamentRng;            // separate from the sound's noise, so nothing else changes
     dsp::Biquad formEast1, formEast2;
+
+    // Wind Morph 5: each slot's measured radiation filter, blended by the morph.
+    std::array<std::array<dsp::Biquad, 6>, 2> radFilter;
+    std::array<const Radiation*, 2> radNow {};
+    std::array<float, 2> radGain { 1.0f, 1.0f }, radGainTarget { 1.0f, 1.0f };
+    float radPitch = -1000.0f;
+    void updateRadiation (const ControlFrame&) noexcept;
     bool graceDue = false, slurDue = false, tuneSnap = true;
     float graceChance = 1.0f, graceLeft = 0.0f, graceSemis = 0.0f, ornament = 0.0f, slurOffset = 0.0f, slurFast = 0.0f, slurSlow = 0.0f, slurFrom = 0.0f;
     float halfSmooth = 0.0f, tuneSmooth = 0.0f, airFollow = 0.0f, dronePhase = 0.0f, droneEnv = 0.0f;
@@ -436,6 +473,10 @@ public:
     /** Wind Morph 3: each instrument's tradition (null for western ones).
         Used only when PerformanceParams::eastern is on. */
     void setTraditions (const Tradition* a, const Tradition* b) noexcept { tradition = { a, b }; }
+
+    /** Wind Morph 5: each instrument's measured radiation (null where none was
+        measured). Used only when PerformanceParams::measured is on. */
+    void setRadiations (const Radiation* a, const Radiation* b) noexcept { radiation = { a, b }; }
 
     void setSlotsEnabled (bool a, bool b) noexcept { slotOn[0] = a || ! b; slotOn[1] = b || ! a; }
 
@@ -477,6 +518,7 @@ private:
     std::array<const SampleBank*, 2> refBank {};
     std::array<float, 2> refMix {};
     std::array<const Tradition*, 2> tradition {};
+    std::array<const Radiation*, 2> radiation {};
 
     // Mono mode keeps the held keys so releasing one returns to the previous (like a real legato line).
     std::vector<int> heldNotes;
