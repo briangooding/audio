@@ -25,18 +25,28 @@ Cut from these Freesound recordings. Changes: held notes only, mixed to mono, re
 | Duduk_G3.wav | 4.0 | -24 cents | [Duduk 3.wav](https://freesound.org/people/juskiddink/sounds/184267/) | juskiddink | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 | Duduk_A3.wav | 1.0 | -29 cents | [Duduk 3.wav](https://freesound.org/people/juskiddink/sounds/184267/) | juskiddink | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 | Duduk_As3.wav | 0.7 | -10 cents | [Duduk 3.wav](https://freesound.org/people/juskiddink/sounds/184267/) | juskiddink | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| Duduk_B3.wav | 2.1 | +30 cents | [Duduk 2.wav](https://freesound.org/people/juskiddink/sounds/183454/) | juskiddink | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 | Duduk_C4.wav | 2.9 | +22 cents | [Duduk.wav](https://freesound.org/people/juskiddink/sounds/180004/) | juskiddink | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| Duduk_Cs4.wav | 2.0 | +28 cents | [Duduk 2.wav](https://freesound.org/people/juskiddink/sounds/183454/) | juskiddink | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 | Duduk_D4.wav | 2.2 | -37 cents | [Duduk 3.wav](https://freesound.org/people/juskiddink/sounds/184267/) | juskiddink | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
-| Duduk_Ds4.wav | 0.9 | -17 cents | [Duduk 3.wav](https://freesound.org/people/juskiddink/sounds/184267/) | juskiddink | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
-| Duduk_E4.wav | 1.3 | +7 cents | [Duduk.wav](https://freesound.org/people/juskiddink/sounds/180004/) | juskiddink | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| Duduk_Ds4.wav | 4.0 | +30 cents | [Duduk Armenian Sample Sound](https://freesound.org/people/ethnictune/sounds/352572/) | ethnictune | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| Duduk_E4.wav | 2.3 | +34 cents | [Duduk 2.wav](https://freesound.org/people/juskiddink/sounds/183454/) | juskiddink | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 | Duduk_F4.wav | 3.5 | +28 cents | [Duduk.wav](https://freesound.org/people/juskiddink/sounds/180004/) | juskiddink | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| Duduk_Fs4.wav | 1.7 | +37 cents | [Duduk 2.wav](https://freesound.org/people/juskiddink/sounds/183454/) | juskiddink | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 | Duduk_G4.wav | 3.6 | +17 cents | [Duduk.wav](https://freesound.org/people/juskiddink/sounds/180004/) | juskiddink | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| Duduk_Gs4.wav | 0.8 | -34 cents | [Duduk Armenian Sample Sound](https://freesound.org/people/ethnictune/sounds/352572/) | ethnictune | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | Duduk_A4.wav | 3.3 | +22 cents | [Duduk.wav](https://freesound.org/people/juskiddink/sounds/180004/) | juskiddink | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 | Duduk_As4.wav | 1.8 | -24 cents | [Duduk 3.wav](https://freesound.org/people/juskiddink/sounds/184267/) | juskiddink | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 | Hulusi_A4.wav | 1.1 | +5 cents | [Chinese flute Hulusi](https://freesound.org/people/iluppai/sounds/180239/) | iluppai | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | Hulusi_D5.wav | 1.5 | -10 cents | [Chinese flute Hulusi](https://freesound.org/people/iluppai/sounds/180239/) | iluppai | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | Hulusi_G5.wav | 0.7 | +3 cents | [Chinese flute Hulusi](https://freesound.org/people/iluppai/sounds/180239/) | iluppai | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| Ney_A3.wav | 2.0 | -8 cents | [ney-1.wav](https://freesound.org/people/avnonsen/sounds/440815/) | avnonsen | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | Ney_E4.wav | 1.8 | +9 cents | [Ney Phrase Single Note.wav](https://freesound.org/people/yurci/sounds/328744/) | yurci | [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/) |
+| Ney_F4.wav | 0.7 | +0 cents | [Ney Melody_09.wav](https://freesound.org/people/avnonsen/sounds/440817/) | avnonsen | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| Ney_A4.wav | 1.0 | -48 cents | [ney-1.wav](https://freesound.org/people/avnonsen/sounds/440815/) | avnonsen | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| Ney_C5.wav | 1.0 | -39 cents | [ney-1.wav](https://freesound.org/people/avnonsen/sounds/440815/) | avnonsen | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| Ney_Ds5.wav | 1.6 | -15 cents | [ney-01.wav](https://freesound.org/people/avnonsen/sounds/440816/) | avnonsen | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| Ney_G5.wav | 0.9 | -13 cents | [ney-1.wav](https://freesound.org/people/avnonsen/sounds/440815/) | avnonsen | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | Shakuhachi_G3.wav | 4.0 | +37 cents | [Todd Barton Shakuhachi Ro Reel](https://freesound.org/people/makenoisemusic/sounds/470651/) | makenoisemusic | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | Shakuhachi_As3.wav | 1.6 | -47 cents | [Todd Barton Shakuhachi Ro Reel](https://freesound.org/people/makenoisemusic/sounds/470651/) | makenoisemusic | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | Shakuhachi_C4.wav | 2.8 | +34 cents | [Todd Barton Shakuhachi Ro Reel](https://freesound.org/people/makenoisemusic/sounds/470651/) | makenoisemusic | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
