@@ -27,6 +27,20 @@ the next time it changes, keeping its existing numbered plugins frozen so projec
 
 Each plugin's folder has a `CLAUDE.md` with the details.
 
+## Link to the output when it is ready (all projects)
+
+Whenever something the user can download or open is ready (a CI build, a release, a published page,
+a generated file), give the user a direct link to it in the reply. Don't just say where to find it.
+
+- **Actions builds:** once the run for the pushed commit has finished successfully, link straight to the
+  artifact's download:
+  `https://github.com/<owner>/<repo>/actions/runs/<run_id>/artifacts/<artifact_id>`
+  (the ids come from `gh api repos/<owner>/<repo>/actions/runs?head_sha=<sha>` and
+  `.../actions/runs/<run_id>/artifacts`). Name the file and its size, and link the run too.
+  If the run is still going, say so and give the run link. If it failed, say so and why.
+- **Pages / published sites:** the live URL, once the deploy has finished.
+- **Files in the repo:** a link to the file on GitHub (`.../blob/main/<path>`), or the raw link for a download.
+
 ## Known gap
 
 Each folder's `.github/workflows` files (Pages, plugin builds) do not run from a subfolder. GitHub only runs
