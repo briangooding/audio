@@ -208,6 +208,7 @@ private:
     wm::NoteRange currentRange() const noexcept               { return rangeAt (targetMorph()); }
 #endif
 #if WM_VARIANT >= 5
+    std::array<std::atomic<float>*, 2> refAttackParam {};
     std::atomic<int> soundVersion { PluginConfig::latestSound };
     void loadState (juce::ValueTree state, int sound);
 #endif

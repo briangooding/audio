@@ -43,6 +43,7 @@ namespace
     // Output levels of the three waveguides differ a lot; these bring a typical
     // note of each to about the same loudness (measured by the render test).
     constexpr float jetNorm = 0.21f, reedNorm = 0.75f, lipNorm = 1.1f;
+    constexpr float membraneLevel = 0.80f;   // sound 1.6's dimo, set (tools/measure/voicing.py) so a full note keeps sound 1.5's measured balance
 
     // Wind Morph 3: scale degrees of a tradition.
     int degreeOf (int note, int tonic) noexcept         { return ((note - tonic) % 12 + 12) % 12; }
@@ -248,8 +249,8 @@ void Intonation::process (float x) noexcept
 
                 if (clean)
                 {
-                    cents = std::clamp (cents - 0.5f * err, -300.0f, 300.0f);
-                    locked = true;
+                    cents = std::clamp (cents - 0.5f * trust * err, -300.0f, 300.0f);
+                    locked = locked || trust > 0.5f;
                 }
                 cycles = 0;
                 accumPeriod = accumTarget = 0.0;
@@ -269,6 +270,8 @@ void WindVoice::prepare (double sampleRate, uint32_t seed)
     sr = sampleRate;
     noise.state = seed | 1u;
     ornamentRng.state = (seed * 2654435761u) | 1u;
+    liveRng.state = (seed * 40503u) | 1u;
+    live.noteCount = 0;
 
     // Room for the lowest note (MIDI 12, ~16 Hz) on the longest waveguide
     // (two periods), plus the tuning correction.
@@ -286,6 +289,8 @@ void WindVoice::prepare (double sampleRate, uint32_t seed)
     buzzHP.setHighPass (sr, 1100.0, 0.7);
     buzzBP.setBandPass (sr, 3600.0, 0.9);
     airBP.setBandPass (sr, 5200.0, 0.55);
+    airHz = 5200.0f;
+    membraneBP.setBandPass (sr, 2100.0, 1.2);
     outLP.setLowPass (sr, std::min (15000.0, sr * 0.42), 0.6);
     outDC.r  = (float) std::exp (-2.0 * (double) pi * 12.0 / sr);
     jetDC.r  = (float) std::exp (-2.0 * (double) pi * 20.0 / sr);
@@ -321,11 +326,19 @@ void WindVoice::reset()
     tuneSnap = true;
     graceLeft = graceSemis = ornament = slurOffset = slurFast = slurSlow = 0.0f;
     halfSmooth = tuneSmooth = airFollow = dronePhase = droneEnv = 0.0f;
+    {
+        const auto count = live.noteCount;   // carries on, so a repeated phrase varies
+        live = {};
+        live.noteCount = count;
+        liveLoss = 1.0f;
+        membraneBP.reset();
+    }
 }
 
 void WindVoice::noteOn (int newNote, float vel)
 {
     const bool wasSounding = active && envelope > 0.02f;
+    const float gap = active ? timeSinceOn : 10.0f;
 
     if (! active)
         reset();
@@ -354,6 +367,11 @@ void WindVoice::noteOn (int newNote, float vel)
 
     // Wind Morph 3: whether this note gets a grace note is decided when the
     // block knows the instrument's tradition.
+    ++live.noteCount;
+    live.gap = gap;
+    live.slideScale = 1.0f;
+    live.sliding = false;
+    live.bloom = live.heldFor = 0.0f;
     graceDue = true;
     graceChance = 0.5f + 0.5f * ornamentRng.next();
     tuneSnap = true;
@@ -369,6 +387,10 @@ void WindVoice::slideTo (int newNote, float vel)
 
     slurDue = true;
     slurFrom = targetPitch;
+    ++live.noteCount;
+    live.sliding = false;
+    live.heldFor = 0.0f;
+    live.bloom = std::min (live.bloom, 0.3f);   // each held note blooms afresh
     graceLeft = 0.0f;
     note = newNote;
     velocity = std::clamp (vel, 0.0f, 1.0f);
@@ -399,7 +421,7 @@ void WindVoice::updateCoefficients (const ControlFrame& c) noexcept
         jetLoss.setPole (pole);
         jetRefl = 0.50f - 0.12f * p.bore;
         endRefl = 0.50f + 0.12f * p.bore;
-        jetLoopGain = 1.0f - 0.10f * p.damping;
+        jetLoopGain = (1.0f - 0.10f * p.damping) * liveLoss;
         jetBoreLen = std::max (3.0f, 1.5f * (float) (sr / f) - onePolePhaseDelay (pole, sr, f) - 2.0f);
 
         float ratio = 0.29f + 0.07f * p.embouchure;
@@ -429,7 +451,7 @@ void WindVoice::updateCoefficients (const ControlFrame& c) noexcept
                                                 * (1.0 - 0.75 * guard[reedModel]));
         reedLoss.setPole (pole);
         reedDC.r = (float) std::exp (-2.0 * (double) pi * (1.0 + 29.0 * (double) cone) / sr);   // only the cone's path builds up DC
-        reedLoopGain = lerp (0.95f, 0.98f, cone) * (1.0f - 0.06f * p.damping);
+        reedLoopGain = lerp (0.95f, 0.98f, cone) * (1.0f - 0.06f * p.damping) * (0.5f + 0.5f * liveLoss);
         reedSlope = -0.44f + 0.12f * pressure - 0.05f * (p.embouchure - 0.5f);
         reedLen = std::max (6.0f, (float) (sr / f) - onePolePhaseDelay (pole, sr, f));
     }
@@ -574,6 +596,8 @@ void WindVoice::easternBlock (const ControlFrame& c, float blockSeconds) noexcep
 {
     const bool wasOn = east.on;
     east = {};
+    live.on = false;
+    liveLoss = 1.0f;
     std::array<float, 2> w {};
     for (size_t k = 0; k < 2; ++k)
         w[k] = c.perf.eastern && c.tradition[k] != nullptr ? std::max (0.0f, c.slotWeight[k]) : 0.0f;
@@ -585,6 +609,9 @@ void WindVoice::easternBlock (const ControlFrame& c, float blockSeconds) noexcep
             ornament = slurOffset = slurFast = slurSlow = graceLeft = 0.0f;
             halfSmooth = tuneSmooth = 0.0f;
             tuneSnap = true;
+            live.sliding = false;
+            live.swell = live.swellSource = 0.0f;
+            live.slideScale = 1.0f;
         }
         graceDue = slurDue = false;
         return;
@@ -635,6 +662,24 @@ void WindVoice::easternBlock (const ControlFrame& c, float blockSeconds) noexcep
         formEast2.setPeak (sr, logLerp (a->f2Hz, b->f2Hz, t), lerp (a->f2Q, b->f2Q, t), (double) g2);
     }
 
+    if (c.perf.living)
+    {
+        livingBlock (c, halfHole, slurDip, blockSeconds);
+
+        // The cavity behind a beating double reed (cheeks, chest, bell throat):
+        // eased off, the low resonance fills out; pushed, the upper one takes over.
+        const float beating = c.weights[1] * std::max (0.0f, 1.0f - east.freeReed) * std::min (1.0f, total);
+        if (beating > 0.0f)
+        {
+            const float rel = std::clamp (pressure / std::max (0.05f, c.inst.breath) - 0.88f, -0.5f, 0.2f) * beating;
+            const Tradition* a = w[0] > 0.0f ? c.tradition[0] : c.tradition[1];
+            const Tradition* b = w[1] > 0.0f ? c.tradition[1] : c.tradition[0];
+            const float t = w[0] > 0.0f && w[1] > 0.0f ? w[1] / total : 0.0f;
+            formEast1.setPeak (sr, logLerp (a->f1Hz, b->f1Hz, t) * std::exp2 (0.25f * rel), lerp (a->f1Q, b->f1Q, t), (double) (g1 - 3.0f * rel));
+            formEast2.setPeak (sr, logLerp (a->f2Hz, b->f2Hz, t), lerp (a->f2Q, b->f2Q, t), (double) (g2 + 7.0f * rel));
+        }
+    }
+
     // A drone pipe sounds the tonic for as long as the breath lasts (one
     // breath, so only in mono, where the notes are one line).
     if (c.perf.mono && drone > 0.0f && c.perf.drone > 0.0f)
@@ -654,6 +699,12 @@ void WindVoice::easternBlock (const ControlFrame& c, float blockSeconds) noexcep
         {
             graceSemis = upperNeighbour (lt, noteIndex, leadTonic);
             graceLeft = graceMs * 0.001f * (0.8f + 0.2f * (1.0f + ornamentRng.next()));
+            if (live.on)
+            {
+                // Quicker when played harder or in a run, and never twice the same.
+                graceLeft *= (1.2f - 0.4f * velocity) * (0.6f + 0.4f * clamp01 (live.gap / 0.35f)) * (1.0f + 0.12f * jitter (1));
+                graceSemis *= 1.0f + 0.06f * jitter (2);
+            }
             ornament = graceSemis;
         }
     }
@@ -666,6 +717,8 @@ void WindVoice::easternBlock (const ControlFrame& c, float blockSeconds) noexcep
         slurDue = false;
         const float leap = std::min (7.0f, std::abs (targetPitch - slurFrom));
         slurFast = slurSlow = 2.0f * std::min (1.6f, slurDip * (0.6f + 0.1f * leap));
+        if (live.on)
+            slurFast = slurSlow = slurFast * (1.2f - 0.25f * velocity) * (1.0f + 0.08f * jitter (3));   // a gentle slur swings deeper
     }
 
     const int n = (int) std::lround (blockSeconds * (float) sr);
@@ -677,13 +730,14 @@ void WindVoice::easternBlock (const ControlFrame& c, float blockSeconds) noexcep
     }
     ornament += (target - ornament) * timeCoef (sr, 9.0f, n);
     if (std::abs (ornament) < 1.0e-4f) ornament = 0.0f;
-    const float slideMs = std::max (5.0f, c.perf.glideMs * (1.0f + 3.0f * east.meend));
+    const float slideMs = std::max (5.0f, c.perf.glideMs * (1.0f + 3.0f * east.meend) * live.slideScale);
     slurFast *= 1.0f - timeCoef (sr, slideMs, n);
     slurSlow *= 1.0f - timeCoef (sr, 3.0f * slideMs + 120.0f, n);
     slurOffset = slurFast - slurSlow;
     if (std::abs (slurOffset) < 1.0e-4f && slurSlow < 1.0e-3f) slurOffset = slurFast = slurSlow = 0.0f;
 
-    halfSmooth += (halfHole - halfSmooth) * timeCoef (sr, 25.0f, n);
+    if (! live.on)
+        halfSmooth += (halfHole - halfSmooth) * timeCoef (sr, 25.0f, n);
     if (tuneSnap || ! wasOn)
         tuneSmooth = tune;
     else
@@ -694,6 +748,84 @@ void WindVoice::easternBlock (const ControlFrame& c, float blockSeconds) noexcep
     east.weight = std::min (1.0f, total);
     east.halfHole = halfSmooth;
     east.tuneCents = tuneSmooth;
+}
+
+float WindVoice::jitter (uint32_t salt) const noexcept
+{
+    uint32_t h = (live.noteCount * 2654435761u) ^ ((uint32_t) note * 40503u) ^ (salt * 2246822519u);
+    h ^= h >> 15; h *= 2246822519u;
+    h ^= h >> 13; h *= 3266489917u;
+    h ^= h >> 16;
+    return (float) (int32_t) h * (1.0f / 2147483648.0f);
+}
+
+float WindVoice::pushNow (const ControlFrame& c) const noexcept
+{
+    // How hard this instrument is being blown for it: 0 softest, 1 full.
+    return clamp01 ((pressure / std::max (0.05f, c.inst.breath) - 0.45f) / 0.5f);
+}
+
+void WindVoice::livingBlock (const ControlFrame& c, float veilTarget, float slurDip, float blockSeconds) noexcept
+{
+    live.on = true;
+    const int n = (int) std::lround (blockSeconds * (float) sr);
+    const float style = clamp01 (c.perf.tradition);
+
+    if (graceDue)
+    {
+        // A tongued note: the fingers are already down.
+        live.veilFrom = veilTarget;
+        live.slideStart = targetPitch;
+        if (envelope < 0.02f)
+            halfSmooth = veilTarget;
+        live.scoopScale = 1.0f + 0.14f * east.weight * jitter (5);
+        // Air bursts harder when the attack is harder (end- and rim-blown flutes).
+        chiffEnv *= 1.0f + east.pulsedAir * (0.7f * velocity - 0.45f);
+    }
+
+    if (slurDue)
+    {
+        const float interval = std::min (12.0f, std::abs (targetPitch - currentPitch));
+
+        // Wider slides take a little longer, harder slurs are quicker. How much
+        // this matters follows how much the instrument slides at all.
+        const float shaped = clamp01 (2.0f * (east.meend + slurDip));
+        const float scale = (0.75f + 0.0625f * interval) * (1.25f - 0.5f * velocity) * (1.0f + 0.06f * jitter (4));
+        live.slideScale = lerp (1.0f, scale, shaped);
+
+        // Meend: slow to leave, quicker through the middle, easing onto the note;
+        // the wider the slide, the longer it lingers before leaving.
+        live.slideStart = currentPitch;
+        live.sliding = east.meend > 0.0f && interval > 0.05f;
+        live.slideTime = 0.0f;
+        live.slideLength = 0.0022f * std::max (5.0f, c.perf.glideMs * (1.0f + 3.0f * east.meend) * live.slideScale);
+        live.slideCurve = 1.25f + 0.07f * interval;
+
+        // A finger crossing between open and half-holed: the hole hisses and leaks on the way.
+        const float crossing = std::abs (veilTarget - halfSmooth);
+        live.veilFrom = halfSmooth;
+        if (crossing > 0.01f)
+            live.swellSource = std::min (1.0f, 1.2f * std::pow (crossing, 0.7f));
+    }
+
+    // The hole opens or closes with the slide itself: one gesture, not two.
+    const float span = targetPitch - live.slideStart;
+    const float done = std::abs (span) < 0.05f ? 1.0f : clamp01 ((currentPitch - live.slideStart) / span);
+    float veil = lerp (live.veilFrom, veilTarget, done);
+
+    // Bending down on an end-blown flute shades the edge (meri).
+    veil += style * 0.4f * east.pulsedAir * clamp01 (-0.5f * c.pitchBend * c.perf.bendRange);
+    halfSmooth += (std::min (1.0f, veil) - halfSmooth) * timeCoef (sr, 10.0f, n);
+
+    const float slideMs = std::max (5.0f, c.perf.glideMs * (1.0f + 3.0f * east.meend) * live.slideScale);
+    live.swellSource *= 1.0f - timeCoef (sr, std::min (220.0f, 45.0f + 0.35f * slideMs), n);
+    live.swell += (live.swellSource - live.swell) * timeCoef (sr, 12.0f, n);
+    if (live.swellSource < 1.0e-5f && live.swell < 1.0e-4f)
+        live.swellSource = live.swell = 0.0f;
+
+    // A half-covered hole holds its pitch loosely.
+    live.wander += (8.0f * liveRng.next() - live.wander) * timeCoef (sr, 25.0f, n);
+    liveLoss = 1.0f - 0.03f * halfSmooth - 0.04f * live.swell;
 }
 
 void WindVoice::updateRadiation (const ControlFrame& c) noexcept
@@ -792,11 +924,24 @@ void WindVoice::render (float* out, int numSamples, const ControlFrame& c,
     // Pitch (control rate): glide, scoop, delayed vibrato and slow drift.
     float vib = 0.0f;
     {
-        const float glideMs = east.on ? c.perf.glideMs * (1.0f + 3.0f * east.meend) : c.perf.glideMs;
-        currentPitch += (targetPitch - currentPitch) * timeCoef (sr, std::max (5.0f, glideMs), numSamples);
+        float glideMs = east.on ? c.perf.glideMs * (1.0f + 3.0f * east.meend) : c.perf.glideMs;
+        if (live.on)
+            glideMs *= live.slideScale;
+        if (live.on && live.sliding)
+        {
+            live.slideTime += blockSeconds;
+            const float at = clamp01 (live.slideTime / live.slideLength);
+            const float left = 1.0f - std::pow (at, live.slideCurve);
+            currentPitch = targetPitch + (live.slideStart - targetPitch) * left * left;
+            live.sliding = at < 1.0f;
+        }
+        else
+            currentPitch += (targetPitch - currentPitch) * timeCoef (sr, std::max (5.0f, glideMs), numSamples);
 
         scoopDecay *= 1.0f - timeCoef (sr, 40.0f + 260.0f * p.scoop, numSamples);
-        const float scoop = -1.2f * p.scoop * scoopDecay;
+        float scoop = -1.2f * p.scoop * scoopDecay;
+        if (live.on)
+            scoop *= live.scoopScale;
 
         timeSinceOn += blockSeconds;
         float vibFade = clamp01 ((timeSinceOn - 0.15f) / 0.45f);
@@ -807,9 +952,22 @@ void WindVoice::render (float* out, int numSamples, const ControlFrame& c,
             vibFade = clamp01 ((timeSinceOn - 0.15f) / (0.45f + 1.2f * east.yuri));
             vibRate *= 1.0f + east.yuri * (-0.5f + 0.75f * clamp01 ((timeSinceOn - 0.15f) / 1.8f));
         }
+        float vibDepth = p.vibDepth;
+        if (live.on)
+        {
+            // Yuri runs on its own clock, faster the harder the note is blown or
+            // the key pressed: it starts sooner, quickens sooner and swings wider.
+            const float push = pushNow (c), y = std::min (1.0f, 1.5f * east.yuri);
+            live.bloom += blockSeconds * lerp (1.0f, lerp (0.55f, 1.5f, push) * (1.0f + 0.6f * c.aftertouch), y);
+            const float fade = clamp01 ((live.bloom - 0.15f - 0.15f * y) / (0.45f + 1.2f * east.yuri));
+            live.vibFade += (fade * fade * (3.0f - 2.0f * fade) - live.vibFade) * timeCoef (sr, 50.0f, numSamples);
+            vibFade = lerp (vibFade, live.vibFade, east.weight);
+            vibRate = p.vibRate * (1.0f + east.yuri * (-0.5f + 0.75f * clamp01 ((live.bloom - 0.15f) / 1.8f)));
+            vibDepth *= 1.0f + y * (0.7f * (push - 0.6f) + 0.5f * c.aftertouch);
+        }
         vibPhase += 2.0f * pi * vibRate * blockSeconds;
         if (vibPhase > 2.0f * pi) vibPhase -= 2.0f * pi;
-        vib = std::sin (vibPhase) * vibFade * p.vibDepth;
+        vib = std::sin (vibPhase) * vibFade * vibDepth;
 
         driftTimer -= blockSeconds;
         if (driftTimer <= 0.0f)
@@ -834,6 +992,17 @@ void WindVoice::render (float* out, int numSamples, const ControlFrame& c,
                 onset *= 1.0f - 0.7f * east.freeReed;
             }
             extra = (onset + coupling * (pressure - 0.6f)) * 0.01f;
+            if (live.on)
+            {
+                // The breath's pull on the pitch: more on a beating reed and on a
+                // half-holed note, never more than about 9 cents, hardly any on a free reed.
+                const float loose = 1.0f - 0.95f * east.freeReed;
+                const float pull = (24.0f * c.weights[0] + 13.0f * c.weights[1] * (1.0f - 0.91f * east.freeReed) + 12.0f * c.weights[2])
+                                 * (1.0f + 0.6f * halfSmooth * loose) * (pressure - 0.6f);
+                const float bounded = 9.0f * std::tanh (pull / 9.0f);
+                const float unsteady = std::clamp (live.wander, -2.0f, 2.0f) * (2.0f * halfSmooth + 6.0f * live.swell) * loose;
+                extra = lerp (extra, (onset + bounded) * 0.01f, east.weight) + 0.01f * unsteady;
+            }
         }
         if (! east.on)
         {
@@ -852,6 +1021,21 @@ void WindVoice::render (float* out, int numSamples, const ControlFrame& c,
         }
     }
 
+    // How far the pitch is being moved on purpose (slides, grace notes, enbai,
+    // scoops), so the intonation doesn't undo it.
+    if (live.on)
+    {
+        const float moving = currentPitch + ornament + slurOffset - 1.2f * p.scoop * scoopDecay;
+        const float rate = std::abs (moving - live.lastPitch) / std::max (1.0e-5f, blockSeconds);   // semitones per second
+        live.lastPitch = moving;
+        const float trust = std::max (0.08f, 1.0f / (1.0f + 0.1f * rate * rate));
+        for (auto& t : intonation)
+            t.setTrust (fresh ? 1.0f : trust);
+    }
+    else
+        for (auto& t : intonation)
+            t.setTrust (1.0f);
+
     // A new note starts from what this pitch needed last time.
     const int noteIndex = std::clamp ((int) std::lround (targetPitch), 0, 127);
     if (fresh)
@@ -864,7 +1048,20 @@ void WindVoice::render (float* out, int numSamples, const ControlFrame& c,
         fresh = false;
     }
 
-    if (east.on && east.halfHole > 1.0e-4f)
+    if (live.on && (halfSmooth > 1.0e-4f || live.swell > 0.0f))
+    {
+        // The half-covered hole: a leakier, darker bore and more turbulence, all
+        // moving with the finger. Blowing harder clears the note a little.
+        ControlFrame veiled = c;
+        const float clear = std::clamp (1.0f - 0.5f * (pressure / std::max (0.05f, p.breath) - 0.88f), 0.9f, 1.25f);
+        const float h = halfSmooth * clear, s = live.swell;
+        veiled.inst.brightness = std::max (0.0f, p.brightness - 0.22f * h - 0.10f * s);
+        veiled.inst.damping = std::min (1.0f, p.damping + 0.25f * h + 0.35f * s);
+        veiled.inst.noise = std::min (1.0f, p.noise + 0.3f * h + 0.55f * s);
+        veiled.inst.level = p.level - 2.5f * h - 1.0f * s;
+        updateCoefficients (veiled);
+    }
+    else if (! live.on && east.on && east.halfHole > 1.0e-4f)
     {
         // A half-holed or cross-fingered note.
         ControlFrame veiled = c;
@@ -880,14 +1077,36 @@ void WindVoice::render (float* out, int numSamples, const ControlFrame& c,
     for (auto& t : intonation)
         t.setTarget (currentFreq);
 
+    // The hiss of a half-covered hole sits lower than that of an open one.
+    {
+        const float wanted = live.on ? 5200.0f * std::exp2 (-0.8f * halfSmooth - 0.3f * live.swell) : 5200.0f;
+        if (std::abs (wanted - airHz) > 10.0f || (wanted >= 5200.0f && airHz < 5200.0f))
+        {
+            airHz = wanted;
+            airBP.setBandPass (sr, wanted, 0.55);
+        }
+    }
+
     // Reference recordings: how much of each slot's recording is in the mix.
     chooseSamples (c);
+    std::array<float, 2> mixNow = c.refMix;
+    if (c.refTransient[0] || c.refTransient[1])
+    {
+        // The model keeps the attack, slurs and slides; the recording fills the held note.
+        live.heldFor += blockSeconds;
+        const float away = std::abs (currentPitch - targetPitch) + std::abs (ornament) + std::abs (slurOffset);
+        const bool held = away < 0.12f && live.heldFor > 0.07f;
+        live.steady += ((held ? 1.0f : 0.0f) - live.steady) * timeCoef (sr, held ? 140.0f : 8.0f, numSamples);
+        for (size_t k = 0; k < 2; ++k)
+            if (const float m = c.refMix[k]; c.refTransient[k] && m > 0.0f)
+                mixNow[k] = lerp (0.15f * m, 1.0f - std::pow (1.0f - m, 1.5f), live.steady);
+    }
     std::array<float, 2> refW {}, refRatio {};
     float refTotal = 0.0f;
     for (size_t k = 0; k < 2; ++k)
         if (ref[k].sample != nullptr && c.refMix[k] > 0.0f)
         {
-            const float w = c.slotWeight[k] * c.refMix[k];
+            const float w = c.slotWeight[k] * mixNow[k];
             refW[k] = w;
             refTotal += w;
             refRatio[k] = (float) ((double) currentFreq / (double) midiToHz (ref[k].sample->rootNote) * ref[k].sample->sampleRate / sr
@@ -909,6 +1128,11 @@ void WindVoice::render (float* out, int numSamples, const ControlFrame& c,
     float peak = 0.0f;
     const float followCoef = timeCoef (sr, 8.0f);
     const float droneInc = (float) (east.droneHz / sr);
+    // The membrane speaks best in the middle register, less at either end.
+    const float fromMiddle = (currentPitch - 79.0f) / 9.0f;
+    const float membraneReg = 0.6f + 0.4f * std::exp (-0.5f * fromMiddle * fromMiddle);
+    const float overblown = clamp01 ((breathTarget - 0.88f) / 0.10f);
+    const float flowCoef = timeCoef (sr, 45.0f);
 
     for (int i = 0; i < numSamples; ++i)
     {
@@ -930,8 +1154,22 @@ void WindVoice::render (float* out, int numSamples, const ControlFrame& c,
         if (wReed > 0.0f) { const float s = tickReed (blow * (0.42f + 0.38f * pressure)); intonation[reedModel].process (s); y += wReed * s; }
         if (wLip > 0.0f)  { const float s = tickLips (blow * (0.60f + 0.50f * pressure));  intonation[lipModel].process (s);  y += wLip * s; }
 
-        float airPulse = 1.0f;
-        if (east.on)
+        float airPulse = 1.0f, membrane = 0.0f;
+        if (live.on)
+        {
+            // How suddenly the breath arrives: the lead of the breath over its own slow average.
+            const float flow = envelope * pressure;
+            live.flowSlow += (flow - live.flowSlow) * flowCoef;
+            live.burst = clamp01 (4.0f * (flow - live.flowSlow));
+
+            // A fast attack is loose, loud air; as the note settles, the air
+            // falls into step with the jet's swing.
+            airFollow += (std::abs (y) - airFollow) * followCoef;
+            const float phase = clamp01 (0.5f + 0.25f * y / (airFollow + 1.0e-6f));
+            const float depth = east.pulsedAir * (1.0f - 0.8f * live.burst);
+            airPulse = (1.0f - depth + depth * 2.0f * phase) * (1.0f + 2.5f * east.pulsedAir * live.burst);
+        }
+        else if (east.on)
         {
             // Air that rushes past the edge with each swing of the jet.
             airFollow += (std::abs (y) - airFollow) * followCoef;
@@ -944,7 +1182,27 @@ void WindVoice::render (float* out, int numSamples, const ControlFrame& c,
         if (buzzAmt > 0.001f)
         {
             const float h = buzzHP.process (y);
-            if (! east.on)
+            if (live.on)
+            {
+                // The dimo is a sound source of its own: silent under soft breath,
+                // blooming as the tone fills, irregular when struck or overblown.
+                // Other instruments' buzz (a suona's rasp) stays in the bore.
+                const float dimo = std::min (1.0f, east.dimo);
+                y += (1.0f - dimo) * buzzAmt * 0.55f * buzzBP.process (std::tanh (h * 14.0f));
+                if (dimo > 0.0f)
+                {
+                    const float x = clamp01 ((envelope * pressure - 0.32f) / 0.40f), open = x * x * (3.0f - 2.0f * x);
+                    const float chaos = clamp01 (0.8f * live.burst + overblown) * open;
+                    if (live.lastHigh < 0.0f && h >= 0.0f)
+                        live.mapX = std::clamp (3.86f * live.mapX * (1.0f - live.mapX), 0.05f, 0.97f);   // a new strength each swing
+                    live.lastHigh = h;
+                    live.mapSmooth += (live.mapX - live.mapSmooth) * 0.05f;
+                    const float uneven = 1.0f + 1.1f * chaos * (live.mapSmooth - 0.5f);
+                    const float strike = std::tanh (h * 14.0f * (0.5f + 1.1f * open) * uneven);
+                    membrane = dimo * buzzAmt * membraneLevel * membraneReg * (0.05f + 0.95f * open) * uneven * membraneBP.process (strike);
+                }
+            }
+            else if (! east.on)
                 y += buzzAmt * 0.55f * buzzBP.process (std::tanh (h * 14.0f));
             else
             {
@@ -1003,7 +1261,10 @@ void WindVoice::render (float* out, int numSamples, const ControlFrame& c,
                         if (radBreath[k] > 0.0f)
                         {
                             radSeed = radSeed * 1664525u + 1013904223u;
-                            add += a * radBreath[k] * (float) (int32_t) radSeed * 4.656613e-10f;
+                            float hiss = a * radBreath[k] * (float) (int32_t) radSeed * 4.656613e-10f;
+                            if (live.on)
+                                hiss *= airPulse;
+                            add += hiss;
                         }
                         const float dcFree = add - evenX[k] + 0.995f * evenY[k];
                         evenX[k] = add;
@@ -1019,6 +1280,11 @@ void WindVoice::render (float* out, int numSamples, const ControlFrame& c,
             }
             y = s;
         }
+
+        // The dizi's membrane sits over its own hole, so it reaches the air
+        // directly, not through the bore's end.
+        if (live.on)
+            y += membrane;
 
         // The recordings follow the same breath, level and release as the model.
         float yr = 0.0f;
@@ -1069,7 +1335,8 @@ void WindVoice::render (float* out, int numSamples, const ControlFrame& c,
 
     // Remember what this note needed, once the pitch has settled.
     if (gate && timeSinceOn > 0.12f && std::abs (currentPitch - targetPitch) < 0.05f
-        && (! east.on || std::abs (ornament) + std::abs (slurOffset) < 0.05f))
+        && (! east.on || std::abs (ornament) + std::abs (slurOffset) < 0.05f)
+        && (! live.on || live.swell < 0.05f))
         for (size_t m = 0; m < (size_t) numModels; ++m)
             if (modelWeight[m] > 0.05f && intonation[m].hasLocked())
             {
@@ -1444,8 +1711,10 @@ void WindEngine::render (float* out, int numSamples) noexcept
         frame.perf = perf;
         frame.pitchBend = pitchBend;
         frame.controller = controller;
+        frame.aftertouch = aftertouch;
         frame.bank = refBank;
         frame.refMix = refMix;
+        frame.refTransient = refTransient;
         frame.slotWeight = { 1.0f - morph, morph };
         if (perf.eastern)
             frame.tradition = { slotOn[0] ? tradition[0] : nullptr, slotOn[1] ? tradition[1] : nullptr };

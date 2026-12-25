@@ -311,7 +311,8 @@ const Radiation* findRadiation (const std::string& name, int soundVersion)
     // comment is the mean timbre distance before and after (lower is closer).
     // Flute, Clarinet, Piccolo and Recorder: the filter didn't help or there
     // were no recordings. Xiao, Hulusi, Bawu, Sheng, Suona, Shehnai and
-    // Hichiriki: no clean recordings of held notes could be found.
+    // Hichiriki: no clean recordings of held notes could be found (from 1.6 they
+    // have a voiced one, marked so).
     const auto make = [] (float hpHz, float hpQ, float f1, float g1, float q1, float f2, float g2, float q2,
                           float f3, float g3, float q3, float lpHz, float lpQ)
     {
@@ -321,7 +322,7 @@ const Radiation* findRadiation (const std::string& name, int soundVersion)
         r.lpHz = lpHz; r.lpQ = lpQ;
         return r;
     };
-    struct Entry { const char* name; Radiation r; float trimLow; std::array<float, 8> trimDb; int since = 4; float even = 0.0f, breathDb = -200.0f; };
+    struct Entry { const char* name; Radiation r; float trimLow; std::array<float, 8> trimDb; int since = 4; float even = 0.0f, breathDb = -200.0f; bool voiced = false; };
     // Then the loudness trim: the first note it was measured at and the dB every 6 semitones up.
     //                                  high-pass    peak 1                 peak 2                 peak 3                 low-pass
     static const std::vector<Entry> table {
@@ -338,6 +339,20 @@ const Radiation* findRadiation (const std::string& name, int soundVersion)
         { "Duduk",       make (  20, 0.50f,  500,    0.0f, 1.00f, 1500,    0.0f, 1.00f, 4000,    0.0f, 1.00f, 20000, 0.70f), 54, { -1.1f, -1.2f, -0.8f, -0.6f, -0.6f, -0.6f, -0.6f, -0.6f }, 5, 0.80f, -28.0f },   // 26.7 -> 11.1
         { "Ney",         make (  44, 0.50f,  150,   -6.7f, 0.44f,  877,   -3.2f, 0.89f, 2311,  -17.2f, 0.44f,  8619, 0.55f), 55, { 0.1f, 0.3f, 0.1f, -0.1f, -0.2f, -0.3f, -0.4f, -0.4f }, 5, 0.60f, -28.0f },   // 13.3 -> 7.3
         { "Shakuhachi",  make (  40, 0.59f,  514,    4.9f, 0.40f, 1362,   10.8f, 0.65f, 5650,  -18.0f, 0.63f,  4675, 0.50f), 62, { -0.8f, -0.2f, 0.4f, 0.1f, 0.0f, 0.0f, 0.0f, 0.0f }, 5, 0.20f, -200.0f },   // 20.3 -> 11.8
+        // Sound 1.6: voiced, NOT measured. There are no clean, freely licensed recordings of held notes of these, so
+        // the same filter is set from how each is built (tools/measure/voicing.py checks where it lands). Replace an
+        // entry with a fitted one (a new sound version) once there are recordings.
+        // Conical shawms: a small bore end and a bell pass little of the fundamental and radiate the formants.
+        { "Suona",       make (  90, 0.50f,  420,  -13.0f, 0.45f, 1900,   12.0f, 0.75f, 3600,   10.0f, 0.90f, 11000, 0.70f), 65, { -7.2f, -11.8f, -11.0f, -7.3f, -7.3f, -7.3f, -7.3f, -7.3f }, 6, 0.35f, -200.0f, true },
+        { "Shehnai",     make (  80, 0.50f,  380,  -10.0f, 0.50f, 1350,   11.0f, 1.10f, 2900,    9.0f, 1.30f,  8500, 0.70f), 57, { 0.2f, -1.8f, -8.1f, -3.5f, -2.4f, -2.4f, -2.4f, -2.4f }, 6, 0.40f, -200.0f, true },
+        // A very wide reed on a short cylinder: every harmonic, far up.
+        { "Hichiriki",   make (  80, 0.50f,  400,  -10.0f, 0.50f, 1500,   10.0f, 0.80f, 3300,   10.0f, 0.90f,  9000, 0.70f), 65, { -7.9f, -8.6f, -4.6f, -4.0f, -4.0f, -4.0f, -4.0f, -4.0f }, 6, 0.70f, -46.0f, true },
+        // Narrow, long end-blown bore: full low body, soft upper rolloff.
+        { "Xiao",        make (  45, 0.50f,  420,    2.5f, 0.70f, 1300,    4.0f, 0.80f, 3200,   -6.0f, 0.70f,  6000, 0.55f), 55, { -0.5f, -0.1f, 0.0f, 0.1f, -0.1f, -0.1f, -0.1f, -0.1f }, 6, 0.25f, -32.0f, true },
+        // Free reeds chop the air into pulses, so every harmonic is there; the closed pipe and gourd soften them.
+        { "Hulusi",      make (  45, 0.50f,  450,   -2.0f, 0.70f, 1400,    6.0f, 0.80f, 3400,   -2.0f, 0.90f,  6500, 0.60f), 60, { -0.4f, -0.3f, 0.0f, 0.1f, 0.1f, 0.1f, 0.1f, 0.1f }, 6, 0.45f, -44.0f, true },
+        { "Bawu",        make (  45, 0.50f,  450,   -3.0f, 0.70f, 1600,    7.0f, 0.80f, 3400,    2.0f, 0.90f,  7500, 0.60f), 60, { -0.8f, -1.3f, -0.6f, -0.2f, -0.2f, -0.2f, -0.2f, -0.2f }, 6, 0.45f, -36.0f, true },
+        { "Sheng",       make (  50, 0.50f,  450,   -6.0f, 0.60f, 2100,    9.0f, 0.70f, 4600,    7.0f, 0.90f, 11000, 0.70f), 55, { -1.1f, -2.2f, -3.4f, -3.4f, -1.4f, -0.3f, 0.0f, 0.0f }, 6, 0.60f, -200.0f, true },
     };
     static const std::vector<Radiation> radiations = []
     {
@@ -349,6 +364,7 @@ const Radiation* findRadiation (const std::string& name, int soundVersion)
             r.trimDb = e.trimDb;
             r.even = e.even;
             r.breathDb = e.breathDb;
+            r.voiced = e.voiced;
             v.push_back (r);
         }
         return v;

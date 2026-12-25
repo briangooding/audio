@@ -124,16 +124,17 @@ that an older sound doesn't have are greyed out on it.
 | 1.3 | Wind Morph 4 | Traditional ranges: each instrument plays only the notes the real one can, and the keyboard greys out the rest and marks where the range ends |
 | 1.4 | Wind Morph 5 | Measured radiation: oboe, bassoon, alto sax, horn, trumpet and trombone filtered to match recordings of the real instruments |
 | 1.5 | Wind Morph 1.5.0 | Measured Eastern instruments: dizi, bansuri, duduk, ney and shakuhachi matched to recordings |
+| 1.6 | Wind Morph 1.6.0 | Living Eastern playing: half-holes, slides, yuri, the dimo and breath noise that answer to the phrase and the breath; voiced bodies for the other seven Eastern instruments; Model attacks for recordings |
 
 **Before 1.5.0** each version was a separate plugin (Wind Morph, Wind Morph 2
 to 5). Projects made with those keep working:
 
-- Projects made with the original **Wind Morph** open in Wind Morph 1.5.0 (it is
+- Projects made with the original **Wind Morph** open in Wind Morph 1.5.0 or newer (it is
   the same plugin, with the same ID) and play on sound 1.0, exactly as before.
   This was checked sample by sample on every factory patch and on random
   settings, before and after saving the project again.
 - **Wind Morph 2 to 5** stay installable as they were, so projects that use them
-  keep loading. Their saved settings also open in Wind Morph 1.5.0 (copy a
+  keep loading. Their saved settings also open in Wind Morph 1.5.0 or newer (copy a
   patch across, or load a `.wmpatch`) and play on sound 1.1 to 1.4 with the
   same result, checked the same way.
 
@@ -412,6 +413,72 @@ unchanged too. All of these are bit-identical to sound 1.4 (tested).
 5. Ney: [avnonsen](https://freesound.org/people/avnonsen/sounds/440815/), 3 recordings, CC0
 6. Shakuhachi: [makenoisemusic](https://freesound.org/people/makenoisemusic/sounds/470651/) (Todd Barton), CC0
 
+#### Wind Morph 1.6.0
+
+Sound 1.5 plays an Eastern note well, but plays it the same way every time: a
+half-holed note switches on, every slide has the same shape, the yuri keeps to a
+clock. Sound 1.6 makes the playing depend on what is being played. Western
+instruments are bit-identical to sound 1.5, and projects on older sounds don't
+change. An older project moves to it by choosing 1.6 in the **Sound** menu.
+
+**Half-holes that move with the finger.** The veil of a half-holed or
+cross-fingered note now follows the slide between the two notes instead of
+switching. It leaks and darkens the bore, raises the breath noise and lowers its
+pitch (from 5.2 kHz down to about 3 kHz), and holds the pitch more loosely.
+Crossing between an open and a half-holed note gives a short swell of air on the
+way. Bending down on the shakuhachi, ney or xiao shades the note too, like meri.
+
+**Ornaments that listen.**
+
+1. *Meend* and *enbai*: wider intervals slide a little slower, harder slurs
+   faster. A meend leaves slowly and eases onto its note.
+2. *Yuri*: blowing harder, or pressing the key (aftertouch, whatever the Breath
+   Source), makes it start sooner, quicken sooner and swing wider.
+3. *Kan*, *die yin* and other grace notes: shorter when played hard or in a run.
+4. Grace notes, scoops and slides vary slightly from note to note (up to about
+   14%). The variation depends only on the notes played since the plugin was
+   started, so rendering the same song the same way gives the same result.
+
+**The dimo and the breath.** The dizi's membrane is now its own sound source: it
+barely stirs on soft low notes, blooms in the middle register and rattles
+unevenly on a struck or overblown note. On the shakuhachi, ney and xiao, a fast
+attack throws a burst of loose air that settles into step with the tone.
+
+**Seven more bodies: voiced, not measured.** The suona, shehnai, hichiriki, xiao,
+hulusi, bawu and sheng still have no clean, freely licensed recordings of held
+notes to fit. Sound 1.6 gives them the same kind of filter as the measured
+instruments, but *set by hand from how each is built*, so their cards say
+"voiced" where the others say "measured". No claim is made about how close they are to the
+real thing. What is checked: tuning, and each note within 3.5 dB of its 1.5
+loudness.
+
+| Instrument | Brightness, sound 1.5 | Sound 1.6 | Set from |
+| --- | --- | --- | --- |
+| Suona | 1.2 to 2.0 | 3.0 to 5.7 | conical bore, small end, flared bell |
+| Shehnai | 1.0 to 1.5 | 1.5 to 3.3 | the same, with narrower nasal peaks |
+| Hichiriki | 1.2 to 1.5 | 2.4 to 4.6 | very wide reed on a short cylinder |
+| Sheng | 1.0 to 1.4 | 1.2 to 3.6 | free reed pulses in open metal and bamboo pipes |
+| Bawu | 1.1 to 1.3 | 1.5 to 2.0 | free reed pulses in a closed pipe |
+| Hulusi | 1.0 to 1.2 | 1.2 to 1.5 | the same, softened by the gourd |
+| Xiao | 1.0 to 1.7 | 1.0 to 1.9 | long narrow bore: full low body, soft top |
+
+(Brightness is the harmonics' center of gravity, in harmonics, across the range.)
+The dizi, bansuri, duduk, ney and shakuhachi keep the filters fitted to
+recordings in 1.5. On those, held notes stay close to 1.5, except on the dizi,
+where moving the membrane changes the balance a little.
+On beating double reeds, easing off fills out the low resonance and pushing brings
+up the upper one.
+
+**Model attacks.** Beside *Reference* on each card. With it on, the model plays
+the attacks, slurs and slides and the recording comes in on held notes, so a
+re-pitched recording doesn't smear a meend or enbai. It is off by default, and off
+in every older project and patch.
+
+**Tuning.** Blowing harder pulls the pitch by at most 9 cents, more on
+half-holed notes; the hulusi, bawu and sheng stay within about 0.3 cents. The
+automatic intonation now steps back during a slide, so it neither fights it nor
+overshoots its end, and *Traditional* intervals are kept.
+
 ## How to use
 
 Load the plugin in your DAW (see Getting the plugin under Deploy to download a build), then use the controls described below.
@@ -443,6 +510,8 @@ Performance:
   Wheel** (to morph), **Reverb**, **Room**, **Gain**.
 - **Range** (beside the keyboard): *Traditional* plays only the instrument's
   real range; *Any note* plays every key.
+- **Model attacks** (beside Reference, from sound 1.6): the model plays attacks,
+  slurs and slides; the recording fills the held notes.
 - **Sound** (in the header): the sound version this project plays with (see
   Versions). New instances use the newest; older projects keep theirs.
 
@@ -502,6 +571,12 @@ version, that old states (which have none) get theirs from the plugin that made
 them, that sound 1.0 to 1.2 ignore ranges, that only the five measured Eastern
 instruments change on sound 1.5, that they gain real even harmonics, stay in
 tune with each note within 3.5 dB of its 1.4 loudness, and morph smoothly.
+For 1.6.0 it plays every instrument and morph again on sound 1.6 and checks: every
+western instrument is bit-identical to 1.5; open and half-holed notes are in tune
+and as loud as before; free reeds hold their pitch; the swell on crossing to a
+half-holed note; slides, yuri, grace notes, dimo and breath responding as described;
+that slides land true; Model attacks; random playing at extreme settings; and that
+older patches and projects load with the new setting off.
 Given an output directory it
 writes demo recordings and screenshots there. The host check loads the built
 VST3 through a VST3 host and plays a note. The compatibility check loads an
@@ -530,11 +605,12 @@ notes speak within about 0.2 seconds.
 - `Source/PluginConfig.h`: which build the sources make (`WM_VARIANT`: 5 for
   Wind Morph 1.x, 1 to 4 for the frozen Wind Morph 2 to 5) and the sound versions
 - `Source/WindModel.*`: the physical models, voices, intonation, morph, the
-  reference-recording player and Wind Morph 3's Eastern playing (no JUCE, so it
-  can be tested on its own)
+  reference-recording player, Wind Morph 3's Eastern playing and sound 1.6's living
+  playing (`WindVoice::livingBlock`; no JUCE, so it can be tested on its own)
 - `Source/Instruments.*`: the instrument library, factory patches, the
   Eastern instruments' traditions, Wind Morph 4's traditional ranges and
-  the measured radiation (western from sound 1.4, Eastern from 1.5)
+  the measured radiation (western from sound 1.4, Eastern from 1.5; seven more
+  Eastern ones voiced by hand from 1.6)
 - `tools/measure/`: scripts that compare the model with recordings and fit
   the measured radiation (see its README)
 - `Source/PluginProcessor.*`: parameters, MIDI, reverb, patches, state

@@ -41,7 +41,9 @@
 
     Sound versions: 1.0 = variant 0 (Wind Morph), 1.1 = variant 1 (Wind Morph 2),
     1.2 = variant 2 (Wind Morph 3), 1.3 = variant 3 (Wind Morph 4),
-    1.4 = variant 4 (Wind Morph 5), 1.5 = new in 1.5.0. Add one per MINOR release
+    1.4 = variant 4 (Wind Morph 5), 1.5 = new in 1.5.0, 1.6 = new in 1.6.0
+    (Eastern playing that answers to the phrase and the breath; no new variant,
+    it is all chosen at run time). Add one per MINOR release
     that changes the sound; a PATCH release never changes it.
 */
 #ifndef WM_VARIANT
@@ -51,8 +53,8 @@
 namespace PluginConfig
 {
     /** The sound versions a build can play (index = sound version), and the newest. */
-    constexpr const char* soundNames[] { "1.0", "1.1", "1.2", "1.3", "1.4", "1.5" };
-    constexpr int latestSound = WM_VARIANT;
+    constexpr const char* soundNames[] { "1.0", "1.1", "1.2", "1.3", "1.4", "1.5", "1.6" };
+    constexpr int latestSound = WM_VARIANT >= 5 ? 6 : WM_VARIANT;
 
 #if WM_VARIANT >= 5
     constexpr const char* displayName = "Wind Morph";

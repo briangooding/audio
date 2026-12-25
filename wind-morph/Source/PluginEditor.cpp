@@ -393,6 +393,14 @@ SlotPanel::SlotPanel (WindMorphProcessor& p, int s) : processor (p), slot (s)
     addAndMakeVisible (refToggle);
     refToggleAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (processor.apvts, prefix + "refOn", refToggle);
 
+#if WM_VARIANT >= 5
+    refAttackToggle.setButtonText ("Model attacks");
+    refAttackToggle.setTooltip ("Model attacks: the physical model plays the attacks, slurs and slides, and the recording comes in on held notes, "
+                                "so a re-pitched recording never smears an ornament. Off, Ref Mix stays the same throughout.");
+    addAndMakeVisible (refAttackToggle);
+    refAttackAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (processor.apvts, prefix + "refAttack", refAttackToggle);
+#endif
+
     refMix.setSliderStyle (juce::Slider::LinearHorizontal);
     refMix.setTextBoxStyle (juce::Slider::TextBoxRight, false, 56, 22);
     refMix.setTooltip ("Ref Mix: the blend between the physical model (left) and the recordings (right). In the middle you hear both together, "
@@ -438,6 +446,12 @@ void SlotPanel::refreshState()
         if (! hasExtras)
             c->setAlpha (0.4f);
     }
+
+#if WM_VARIANT >= 5
+    const bool hasRefAttack = processor.getSoundVersion() >= 6;   // came with sound 1.6
+    refAttackToggle.setEnabled (hasRefAttack);
+    refAttackToggle.setAlpha (hasRefAttack ? alpha : 0.4f);
+#endif
 
     const auto info = processor.getReferenceInfo (slot);
     const auto name = processor.getSlotName (slot);
@@ -516,6 +530,9 @@ void SlotPanel::resized()
 #if WM_VARIANT >= 1
     onToggle.setBounds (16, 386, 140, 26);
     refToggle.setBounds (166, 386, 110, 26);
+#if WM_VARIANT >= 5
+    refAttackToggle.setBounds (286, 386, 140, 26);
+#endif
     samplesButton.setBounds (getWidth() - 126, 386, 110, 26);
     refMixLabel.setBounds (16, 414, 64, 26);
     refMix.setBounds (80, 414, getWidth() - 96, 26);
@@ -592,7 +609,7 @@ public:
         styleCaption (soundLabel, 12.5f, true);
         soundLabel.setJustificationType (juce::Justification::centredRight);
         const char* what[] { "the original", "realism, references", "Eastern playing", "traditional ranges",
-                             "measured western", "measured Eastern" };
+                             "measured western", "measured Eastern", "living Eastern" };
         for (int v = PluginConfig::latestSound; v >= 0; --v)
             soundBox.addItem (juce::String (PluginConfig::soundNames[v]) + ": " + what[v]
                                   + (v == PluginConfig::latestSound ? "  (newest)" : ""), v + 1);
@@ -806,8 +823,8 @@ public:
             else
                 instrumentInfo[s].setText ({}, juce::dontSendNotification);
 #if WM_VARIANT >= 4
-            if (wm::findRadiation (name.toStdString(), processor.getSoundVersion()) != nullptr)
-                facts << "   |   measured";
+            if (const auto* r = wm::findRadiation (name.toStdString(), processor.getSoundVersion()))
+                facts << (r->voiced ? "   |   voiced" : "   |   measured");
 #endif
             if (processor.isSlotEdited (s))
                 facts << "   |   edited";

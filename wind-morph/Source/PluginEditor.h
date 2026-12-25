@@ -75,11 +75,11 @@ public:
     /** Called when the Samples button is pressed. */
     std::function<void (int)> onSamplesMenu;
 
-    juce::ToggleButton onToggle, refToggle;
+    juce::ToggleButton onToggle, refToggle, refAttackToggle;
     juce::Slider refMix;
     juce::TextButton samplesButton;
     juce::Label refStatus, refMixLabel;
-    std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> refToggleAttachment;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> refToggleAttachment, refAttackAttachment;
     std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> refMixAttachment;
 #endif
 

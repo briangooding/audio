@@ -185,6 +185,13 @@ juce::AudioProcessorValueTreeState::ParameterLayout WindMorphProcessor::createPa
     layout.add (std::make_unique<juce::AudioParameterChoice> (juce::ParameterID (id::range, 4), "Range",
                                                               juce::StringArray { "Traditional", "Any note" }, 0));
 #endif
+#if WM_VARIANT >= 5
+    // Sound 1.6: recordings step back while the model attacks, slurs and slides.
+    // Off by default, and last, so nothing before it moves.
+    for (int slot = 0; slot < 2; ++slot)
+        layout.add (std::make_unique<juce::AudioParameterBool> (juce::ParameterID (slotPrefix (slot) + "refAttack", 6),
+                                                                juce::String (slot == 0 ? "A " : "B ") + "Model Attacks", false));
+#endif
     return layout;
 }
 
@@ -224,6 +231,10 @@ WindMorphProcessor::WindMorphProcessor()
 #endif
 #if WM_VARIANT >= 3
     rangeParam     = apvts.getRawParameterValue (id::range);
+#endif
+#if WM_VARIANT >= 5
+    for (int slot = 0; slot < 2; ++slot)
+        refAttackParam[(size_t) slot] = apvts.getRawParameterValue (slotPrefix (slot) + "refAttack");
 #endif
 
     // A new instance opens on the first factory patch, in the skin last chosen.
@@ -431,6 +442,11 @@ void WindMorphProcessor::applyPatchTree (const juce::ValueTree& patch)
     setParam ("a_on", 1.0f);
     setParam ("b_on", 1.0f);
 #endif
+#if WM_VARIANT >= 5
+    // Nor one from before 1.6.0 of this.
+    setParam ("a_refAttack", 0.0f);
+    setParam ("b_refAttack", 0.0f);
+#endif
     for (const auto& v : patch)
         if (v.hasType ("PARAM"))
             setParam (v["id"].toString(), (float) v["value"]);
@@ -617,7 +633,13 @@ void WindMorphProcessor::handleMidi (const juce::MidiMessage& m)
         else if (cc == 2 && source == 1)    engine.setController (v);
         else if (cc == 11 && source == 2)   engine.setController (v);
     }
-    else if (m.isChannelPressure() && juce::roundToInt (sourceParam->load()) == 3)
+
+    // Key pressure always reaches the voices too: from sound 1.6 it deepens the
+    // yuri, whatever the breath source.
+    if (m.isChannelPressure())   engine.setAftertouch ((float) m.getChannelPressureValue() / 127.0f);
+    else if (m.isAftertouch())   engine.setAftertouch ((float) m.getAfterTouchValue() / 127.0f);
+
+    if (m.isChannelPressure() && juce::roundToInt (sourceParam->load()) == 3)
         engine.setController ((float) m.getChannelPressureValue() / 127.0f);
     else if (m.isAftertouch() && juce::roundToInt (sourceParam->load()) == 3)
         engine.setController ((float) m.getAfterTouchValue() / 127.0f);
@@ -654,7 +676,11 @@ void WindMorphProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::M
         engine.setSlotsEnabled (slotOnParam[0]->load() > 0.5f, slotOnParam[1]->load() > 0.5f);
         for (int slot = 0; slot < 2; ++slot)
             engine.setReference (slot, references[(size_t) slot].pointer.load (std::memory_order_acquire),
-                                 refOnParam[(size_t) slot]->load() > 0.5f ? refMixParam[(size_t) slot]->load() : 0.0f);
+                                 refOnParam[(size_t) slot]->load() > 0.5f ? refMixParam[(size_t) slot]->load() : 0.0f
+#if WM_VARIANT >= 5
+                                 , sound >= 6 && refAttackParam[(size_t) slot]->load() > 0.5f
+#endif
+                                 );
     }
     else
     {
@@ -671,6 +697,7 @@ void WindMorphProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::M
         perf.traditionalTuning = juce::roundToInt (tuningParam->load()) == 1;
         perf.tonic = juce::roundToInt (tonicParam->load()) - 1;
         perf.drone = droneParam->load();
+        perf.living = sound >= 6;
         engine.setTraditions (traditions[0].load (std::memory_order_acquire), traditions[1].load (std::memory_order_acquire));
     }
     else

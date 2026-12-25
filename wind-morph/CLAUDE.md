@@ -54,5 +54,14 @@ patch format, saved-state type or sound):
   with the Sound menu. Sound 1.5 adds measured Eastern instruments (dizi, bansuri, duduk, ney, shakuhachi:
   `Radiation::even`/`breathDb` plus a filter, `since = 5` in `findRadiation`), fitted with
   `tools/measure/fit_east.py` to Freesound recordings. Older sounds and other instruments are bit-identical.
+- **Wind Morph 1.6.0** (still `WM_VARIANT 5`; everything is chosen at run time): sound 1.6, behind
+  `PerformanceParams::living` (`WindVoice::livingBlock`, `struct Living`; needs `eastern`). Half-holes that follow
+  the slide, shaped meend, yuri on its own breath-driven clock, per-note jitter from a hash (`WindVoice::jitter`),
+  the dizi's membrane added after the radiation, attack air, `Intonation::setTrust` during slides. It has its own
+  RNG (`liveRng`), so older sounds' noise never changes. Adds the bool parameters `a_refAttack`/`b_refAttack`
+  ("Model attacks", default off, last in the layout). Suona, shehnai, hichiriki, xiao, hulusi, bawu and sheng get
+  `Radiation::voiced` entries (`since = 6`): set by hand, **not** fitted to recordings, and labeled "voiced" in the
+  interface. Never call them measured; once there are clean recordings, fit them as a new sound version.
+  `tools/measure/voicing.py` compares sounds 1.5 and 1.6 note by note.
 
-The next sound change is **Wind Morph 1.6.0** (sound 1.6), in the same plugin.
+The next sound change is **Wind Morph 1.7.0** (sound 1.7), in the same plugin.

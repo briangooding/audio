@@ -1,6 +1,7 @@
 // wmrender <instrument> <velocity> <seconds> <out.f32> <note>... [key=value overrides]
 // Renders each note through the Wind Morph engine, dry, 48 kHz, float32 mono, playing as sound 1.3
 // (Wind Morph 4). WM_MEASURED=1 adds the measured radiation of sound WM_SOUND (default: the newest).
+// WM_LIVING=1 adds sound 1.6's playing.
 // WM_RAD="hp,hpQ,f1,g1,q1,f2,g2,q2,f3,g3,q3,lp,lpQ,even,breathDb" tries a radiation instead (no trim),
 // for fitting one.
 // notes back to back, each <seconds> long including a 0.4 s release.
@@ -52,7 +53,7 @@ int main (int argc, char** argv)
     for (int n : notes)
     {
         WindEngine e; e.prepare (sr);
-        PerformanceParams perf; perf.enhanced = true; perf.eastern = true; perf.drone = 0.0f; perf.measured = measured;
+        PerformanceParams perf; perf.enhanced = true; perf.eastern = true; perf.drone = 0.0f; perf.measured = measured; perf.living = getenv ("WM_LIVING") != nullptr;
         e.setInstruments (p, p); e.setPerformance (perf);
         e.setTraditions (findTradition (def.name), findTradition (def.name)); e.setRadiations (rad, rad);
         e.reset();

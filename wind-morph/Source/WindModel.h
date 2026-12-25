@@ -83,6 +83,13 @@ struct PerformanceParams
     /** Wind Morph 5's measured radiation (see Radiation). Off, the sound is
         exactly Wind Morph 4's; instruments without one sound the same either way. */
     bool  measured      = false;
+
+    /** Sound 1.6: Eastern playing that answers to the phrase and the breath
+        (half-holes that open and close with the slide, slides shaped by the
+        interval, yuri that blooms with the breath, the dizi's membrane as its
+        own sound source, attack air). Needs `eastern`. Off, the sound is exactly
+        1.5's; western instruments sound the same either way. */
+    bool  living        = false;
 };
 
 //==============================================================================
@@ -137,6 +144,10 @@ struct Radiation
     // Both are left out entirely when unset, so the sound is exactly 1.4's.
     float even = 0.0f;
     float breathDb = -200.0f;
+
+    // Sound 1.6: true for a profile worked out from how the instrument is built,
+    // for want of clean recordings; false for one fitted to recordings.
+    bool voiced = false;
 };
 
 //==============================================================================
@@ -259,10 +270,12 @@ struct ControlFrame
     PerformanceParams perf;
     float pitchBend = 0.0f;                      // -1..1
     float controller = 1.0f;                     // 0..1 breath/expression/aftertouch when used
+    float aftertouch = 0.0f;                     // 0..1 key pressure, whatever the breath source (sound 1.6: yuri)
 
     // Reference recordings, per instrument slot. `refMix` is 0 when the layer is off or empty.
     std::array<const SampleBank*, 2> bank {};
     std::array<float, 2> refMix {};
+    std::array<bool, 2> refTransient {};               // sound 1.6: see WindEngine::setReference
     std::array<float, 2> slotWeight { 1.0f, 0.0f };   // how much of each slot is heard (1 - morph, morph)
 
     // Wind Morph 3: each slot's tradition, or null (western, or Eastern playing off).
@@ -286,6 +299,11 @@ public:
 
     /** Once per block: the pitch being aimed at. */
     void setTarget (float hz) noexcept;
+
+    /** Sound 1.6: how far to trust what is measured, 0..1. During a deliberate
+        slide the sounding pitch trails the target; correcting that would fight
+        the slide and overshoot its end. */
+    void setTrust (float t) noexcept            { trust = t; }
 
     /** Called every sample with the model's output. */
     void process (float x) noexcept;
@@ -312,6 +330,7 @@ private:
     float prev = 0.0f, energyAll = 0.0f, energyLow = 0.0f;
     double sinceCross = 0.0, accumPeriod = 0.0, accumTarget = 0.0;
     int cycles = 0;
+    float trust = 1.0f;
     bool seenCross = false, locked = false;
 };
 
@@ -459,6 +478,28 @@ private:
     void updateRadiation (const ControlFrame&) noexcept;
     bool graceDue = false, slurDue = false, tuneSnap = true;
     float graceChance = 1.0f, graceLeft = 0.0f, graceSemis = 0.0f, ornament = 0.0f, slurOffset = 0.0f, slurFast = 0.0f, slurSlow = 0.0f, slurFrom = 0.0f;
+
+    // Sound 1.6: playing that answers to the phrase.
+    void livingBlock (const ControlFrame&, float veilTarget, float slurDip, float blockSeconds) noexcept;
+    float jitter (uint32_t salt) const noexcept;   // -1..1, fixed for each note of a performance
+    float pushNow (const ControlFrame&) const noexcept;
+    struct Living
+    {
+        bool on = false;                                         // decided each block; the rest carries on
+        float veilFrom = 0.0f, swellSource = 0.0f, swell = 0.0f; // finger moving across an open/half-holed boundary
+        float slideScale = 1.0f, slideStart = 60.0f, slideTime = 0.0f, slideLength = 0.0f, slideCurve = 1.0f;
+        bool sliding = false;                                    // on the shaped (meend) curve
+        float scoopScale = 1.0f, bloom = 0.0f, vibFade = 0.0f;                      // yuri's own clock: runs faster when blown harder
+        float wander = 0.0f, lastPitch = 60.0f, gap = 10.0f;
+        float flowSlow = 0.0f, burst = 0.0f;                     // how suddenly the breath arrived
+        float mapX = 0.37f, mapSmooth = 0.5f, lastHigh = 0.0f;   // the overdriven membrane's irregular rattle
+        float steady = 0.0f, heldFor = 0.0f;                     // for blending recordings
+        uint32_t noteCount = 0;
+    } live;
+    dsp::Noise liveRng;                // its own, so older sounds' noise never changes
+    dsp::Biquad membraneBP;
+    float airHz = 5200.0f, liveLoss = 1.0f;
+
     float halfSmooth = 0.0f, tuneSmooth = 0.0f, airFollow = 0.0f, dronePhase = 0.0f, droneEnv = 0.0f;
 };
 
@@ -490,9 +531,12 @@ public:
     void setSlotsEnabled (bool a, bool b) noexcept { slotOn[0] = a || ! b; slotOn[1] = b || ! a; }
 
     /** Reference recordings for a slot. The bank must outlive its use here;
-        mix 0 turns the layer off. */
-    void setReference (int slot, const SampleBank* bank, float mix) noexcept
+        mix 0 turns the layer off. With `transient` on (sound 1.6), the mix
+        follows the note: mostly the model while it is attacked, slurred or
+        sliding, more of the recording once it is held. */
+    void setReference (int slot, const SampleBank* bank, float mix, bool transient = false) noexcept
     {
+        refTransient[(size_t) slot] = transient;
         refBank[(size_t) slot] = bank;
         refMix[(size_t) slot] = bank != nullptr && ! bank->empty() ? std::clamp (mix, 0.0f, 1.0f) : 0.0f;
     }
@@ -502,6 +546,7 @@ public:
     void allNotesOff();
     void setPitchBend (float v) noexcept        { pitchBend = v; }
     void setController (float v) noexcept       { controller = std::clamp (v, 0.0f, 1.0f); }
+    void setAftertouch (float v) noexcept       { aftertouch = std::clamp (v, 0.0f, 1.0f); }
     void setSustain (bool down);
 
     /** Renders mono into `out` (overwrites). */
@@ -520,12 +565,13 @@ private:
     PerformanceParams perf;
     double sr = 48000.0;
     float morph = 0.0f, morphTarget = 0.0f, morphCoef = 0.0f;
-    float pitchBend = 0.0f, controller = 1.0f;
+    float pitchBend = 0.0f, controller = 1.0f, aftertouch = 0.0f;
     uint64_t counter = 0;
     bool sustainDown = false;
     bool slotOn[2] = { true, true };
     std::array<const SampleBank*, 2> refBank {};
     std::array<float, 2> refMix {};
+    std::array<bool, 2> refTransient {};
     std::array<const Tradition*, 2> tradition {};
     std::array<const Radiation*, 2> radiation {};
 

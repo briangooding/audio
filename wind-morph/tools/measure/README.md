@@ -11,12 +11,14 @@ N/A: offline tools, nothing is published.
 - `segments.py`: finds the notes held steadily for at least 0.4 s in a phrase (a YIN pitch tracker), so a
   melody can be measured like single notes.
 - `wmrender.cpp`: renders notes from the model, dry, at 48 kHz. `WM_MEASURED=1` turns on the measured
-  radiation (`WM_SOUND=4` for sound 1.4's); `WM_RAD=...` tries a radiation before it goes in the table.
+  radiation (`WM_SOUND=4` for sound 1.4's); `WM_LIVING=1` adds sound 1.6's playing; `WM_RAD=...` tries a radiation before it goes in the table.
 - `features.py`: the measurements, the same for a recording and the model: harmonic balance,
   brightness (centroid), odd/even balance, breath noise, attack time, and a combined distance.
 - `compare.py` / `summary.py`: the model against every recording, note by note / as one number per instrument.
 - `fit_eq.py`: fits one gain curve per instrument (checked on held-out notes), `fit_biquads.py` turns it
   into the real-time filter chain, `trim.py` measures the loudness trim. `levels.py` checks loudness per note.
+- `voicing.py`: sound 1.5 against 1.6 note by note (brightness, odd/even, noise, loudness, tuning), for the
+  instruments voiced by hand and to check the measured ones stay put. Needs only the renderer, no recordings.
 - `fit_east.py`: the Eastern instruments in one go: even harmonics and breath (grid search), then the filter,
   each judged on notes it wasn't fitted to; the filter is dropped where it doesn't help.
 ## How to use
