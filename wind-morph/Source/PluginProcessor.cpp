@@ -10,6 +10,7 @@ namespace
     const juce::Identifier darkModeProperty ("darkMode");
     const juce::Identifier tooltipsProperty ("tooltips");
     const juce::Identifier refFolderAProperty ("refFolderA"), refFolderBProperty ("refFolderB");
+    const juce::Identifier soundVersionProperty ("soundVersion");
 
     const juce::Identifier slotNameProperty (int slot) { return slot == 0 ? slotANameProperty : slotBNameProperty; }
 
@@ -487,16 +488,74 @@ void WindMorphProcessor::setTooltipsEnabled (bool enabled)
 //==============================================================================
 void WindMorphProcessor::getStateInformation (juce::MemoryBlock& dest)
 {
-    const auto state = apvts.copyState();
+    auto state = apvts.copyState();
+#if WM_VARIANT >= 5
+    state.setProperty (soundVersionProperty, getSoundVersion(), nullptr);
+#endif
     if (const auto xml = state.createXml())
         copyXmlToBinary (*xml, dest);
 }
+
+void WindMorphProcessor::setSoundVersion (int v)
+{
+#if WM_VARIANT >= 5
+    soundVersion.store (juce::jlimit (0, PluginConfig::latestSound, v), std::memory_order_relaxed);
+    updateTraditions();
+    sendChangeMessage();
+#else
+    juce::ignoreUnused (v);
+#endif
+}
+
+#if WM_VARIANT >= 5
+void WindMorphProcessor::loadState (juce::ValueTree state, int sound)
+{
+    // Wind Morph 1.0 to 1.4 projects know nothing of the settings added since:
+    // those start at their defaults, not at whatever this instance had.
+    for (auto* p : getParameters())
+        if (auto* withId = dynamic_cast<juce::RangedAudioParameter*> (p))
+            if (! state.getChildWithProperty ("id", withId->getParameterID()).isValid())
+            {
+                juce::ValueTree child ("PARAM");
+                child.setProperty ("id", withId->getParameterID(), nullptr);
+                child.setProperty ("value", withId->convertFrom0to1 (withId->getDefaultValue()), nullptr);
+                state.appendChild (child, nullptr);
+            }
+
+    state.removeProperty (soundVersionProperty, nullptr);
+    soundVersion.store (juce::jlimit (0, PluginConfig::latestSound, sound), std::memory_order_relaxed);
+    apvts.replaceState (state);
+    reloadReference (0);
+    reloadReference (1);
+    updateTraditions();
+    sendChangeMessage();
+}
+#endif
 
 void WindMorphProcessor::setStateInformation (const void* data, int size)
 {
     if (const auto xml = getXmlFromBinary (data, size))
     {
         auto state = juce::ValueTree::fromXml (*xml);
+#if WM_VARIANT >= 5
+        // A project from any earlier Wind Morph keeps the sound it was made with:
+        // its own sound version if it saved one, else the version its state came from.
+        int sound = -1;
+        const auto type = state.getType().toString();
+        if (type == "WindMorph")
+            sound = 0;
+        else if (type.startsWith ("WindMorph") && type.substring (9).containsOnly ("0123456789"))
+            sound = type.substring (9).getIntValue() - 1;   // WindMorph2 = 1.1, ... WindMorph5 = 1.4
+        if (sound >= 0)
+        {
+            if (state.hasProperty (soundVersionProperty))
+                sound = (int) state.getProperty (soundVersionProperty);
+            juce::ValueTree ours (apvts.state.getType());
+            ours.copyPropertiesAndChildrenFrom (state, nullptr);
+            loadState (ours, sound);
+        }
+        return;
+#endif
         if (state.hasType (apvts.state.getType()))
         {
             apvts.replaceState (state);
@@ -517,7 +576,8 @@ void WindMorphProcessor::handleMidi (const juce::MidiMessage& m)
 {
 #if WM_VARIANT >= 3
     // A note the instrument can't play is left out, and so is its note-off.
-    if (m.isNoteOn() || m.isNoteOff())
+    // (Sound 1.0 to 1.2 had no ranges.)
+    if (getSoundVersion() >= 3 && (m.isNoteOn() || m.isNoteOff()))
     {
         const auto n = (size_t) juce::jlimit (0, 127, m.getNoteNumber());
         if (m.isNoteOn())
@@ -584,24 +644,46 @@ void WindMorphProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::M
     perf.breathSource = (wm::BreathSource) juce::jlimit (0, 3, juce::roundToInt (sourceParam->load()));
     perf.velocitySens = velParam->load();
     perf.bendRange = bendParam->load();
+    // Each feature plays only from the sound version that added it, so a saved
+    // project sounds exactly as it did in the version it was made with.
+    const int sound = getSoundVersion();
 #if WM_VARIANT >= 1
-    perf.enhanced = true;
-    engine.setSlotsEnabled (slotOnParam[0]->load() > 0.5f, slotOnParam[1]->load() > 0.5f);
-    for (int slot = 0; slot < 2; ++slot)
-        engine.setReference (slot, references[(size_t) slot].pointer.load (std::memory_order_acquire),
-                             refOnParam[(size_t) slot]->load() > 0.5f ? refMixParam[(size_t) slot]->load() : 0.0f);
+    if (sound >= 1)
+    {
+        perf.enhanced = true;
+        engine.setSlotsEnabled (slotOnParam[0]->load() > 0.5f, slotOnParam[1]->load() > 0.5f);
+        for (int slot = 0; slot < 2; ++slot)
+            engine.setReference (slot, references[(size_t) slot].pointer.load (std::memory_order_acquire),
+                                 refOnParam[(size_t) slot]->load() > 0.5f ? refMixParam[(size_t) slot]->load() : 0.0f);
+    }
+    else
+    {
+        engine.setSlotsEnabled (true, true);
+        for (int slot = 0; slot < 2; ++slot)
+            engine.setReference (slot, nullptr, 0.0f);
+    }
 #endif
 #if WM_VARIANT >= 2
-    perf.eastern = true;
-    perf.tradition = traditionParam->load();
-    perf.traditionalTuning = juce::roundToInt (tuningParam->load()) == 1;
-    perf.tonic = juce::roundToInt (tonicParam->load()) - 1;
-    perf.drone = droneParam->load();
-    engine.setTraditions (traditions[0].load (std::memory_order_acquire), traditions[1].load (std::memory_order_acquire));
+    if (sound >= 2)
+    {
+        perf.eastern = true;
+        perf.tradition = traditionParam->load();
+        perf.traditionalTuning = juce::roundToInt (tuningParam->load()) == 1;
+        perf.tonic = juce::roundToInt (tonicParam->load()) - 1;
+        perf.drone = droneParam->load();
+        engine.setTraditions (traditions[0].load (std::memory_order_acquire), traditions[1].load (std::memory_order_acquire));
+    }
+    else
+        engine.setTraditions (nullptr, nullptr);
 #endif
 #if WM_VARIANT >= 4
-    perf.measured = true;
-    engine.setRadiations (radiations[0].load (std::memory_order_acquire), radiations[1].load (std::memory_order_acquire));
+    if (sound >= 4)
+    {
+        perf.measured = true;
+        engine.setRadiations (radiations[0].load (std::memory_order_acquire), radiations[1].load (std::memory_order_acquire));
+    }
+    else
+        engine.setRadiations (nullptr, nullptr);
 #endif
     engine.setPerformance (perf);
     engine.setInstruments (readSlot (0), readSlot (1));
@@ -691,7 +773,7 @@ void WindMorphProcessor::updateTraditions()
         traditions[(size_t) slot].store (wm::findTradition (getSlotName (slot).toStdString()), std::memory_order_release);
 #if WM_VARIANT >= 4
     for (int slot = 0; slot < 2; ++slot)
-        radiations[(size_t) slot].store (wm::findRadiation (getSlotName (slot).toStdString()), std::memory_order_release);
+        radiations[(size_t) slot].store (wm::findRadiation (getSlotName (slot).toStdString(), getSoundVersion()), std::memory_order_release);
 #endif
 #if WM_VARIANT >= 3
     for (int slot = 0; slot < 2; ++slot)
@@ -743,7 +825,7 @@ wm::NoteRange WindMorphProcessor::getPlayableRange() const
 
 bool WindMorphProcessor::isRangeLimited() const
 {
-    return juce::roundToInt (rangeParam->load()) == 0;
+    return getSoundVersion() >= 3 && juce::roundToInt (rangeParam->load()) == 0;
 }
 #endif
 
@@ -770,6 +852,8 @@ juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter()
 
 bool WindMorphProcessor::isSlotOn (int slot) const
 {
+    if (getSoundVersion() < 1)
+        return true;   // sound 1.0 had no on/off: both always play
     const bool a = slotOnParam[0]->load() > 0.5f, b = slotOnParam[1]->load() > 0.5f;
     return slot == 0 ? (a || ! b) : (b || ! a);   // at least one stays on
 }

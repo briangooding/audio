@@ -906,7 +906,7 @@ namespace
         wm::WindEngine e;
         e.prepare (48000.0);
         setUp (e, def, def, perf);
-        e.setRadiations (wm::findRadiation (name), wm::findRadiation (name));
+        e.setRadiations (wm::findRadiation (name, 4), wm::findRadiation (name, 4));
         e.reset();
         e.noteOn (note, vel);
         std::vector<float> out ((size_t) (48000.0 * seconds));
@@ -922,9 +922,9 @@ namespace
         const char* fitted[] { "Oboe", "Bassoon", "Alto Sax", "French Horn", "Trumpet", "Trombone" };
 
         bool all = true;
-        for (auto* n : fitted) all = all && wm::findRadiation (n) != nullptr;
+        for (auto* n : fitted) all = all && wm::findRadiation (n, 4) != nullptr;
         check (all, "the six measured instruments have a radiation");
-        check (wm::findRadiation ("Flute") == nullptr && wm::findRadiation ("Clarinet") == nullptr && wm::findRadiation ("Dizi") == nullptr,
+        check (wm::findRadiation ("Flute", 4) == nullptr && wm::findRadiation ("Clarinet", 4) == nullptr && wm::findRadiation ("Dizi", 4) == nullptr,
                "flute, clarinet and the Eastern instruments have none");
 
         // Off, or on an instrument with none, nothing changes.
@@ -992,7 +992,7 @@ namespace
             wm::WindEngine e;
             e.prepare (sr);
             setUp (e, a, b, perf);
-            e.setRadiations (wm::findRadiation ("Trumpet"), wm::findRadiation ("French Horn"));
+            e.setRadiations (wm::findRadiation ("Trumpet", 4), wm::findRadiation ("French Horn", 4));
             e.reset();
             e.setMorph (0.0f);
             e.noteOn (62, 0.85f);

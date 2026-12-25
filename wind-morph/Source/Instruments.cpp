@@ -303,7 +303,7 @@ NoteRange heardRange (const std::string& nameA, bool onA, const std::string& nam
 }
 
 //==============================================================================
-const Radiation* findRadiation (const std::string& name)
+const Radiation* findRadiation (const std::string& name, int soundVersion)
 {
     // Fitted to the University of Iowa Electronic Music Studios' recordings of
     // each instrument (ff, close-miked, 7 or 8 notes spanning the range): the
@@ -320,7 +320,7 @@ const Radiation* findRadiation (const std::string& name)
         r.lpHz = lpHz; r.lpQ = lpQ;
         return r;
     };
-    struct Entry { const char* name; Radiation r; float trimLow; std::array<float, 8> trimDb; };
+    struct Entry { const char* name; Radiation r; float trimLow; std::array<float, 8> trimDb; int since = 4; };
     // Then the loudness trim: the first note it was measured at and the dB every 6 semitones up.
     //                                  high-pass    peak 1                 peak 2                 peak 3                 low-pass
     static const std::vector<Entry> table {
@@ -344,7 +344,7 @@ const Radiation* findRadiation (const std::string& name)
         return v;
     }();
     for (size_t i = 0; i < table.size(); ++i)
-        if (name == table[i].name)
+        if (name == table[i].name && soundVersion >= table[i].since)
             return &radiations[i];
     return nullptr;
 }

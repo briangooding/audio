@@ -431,10 +431,20 @@ void SlotPanel::refreshState()
     samplesButton.setAlpha (alpha);
     refStatus.setAlpha (alpha);
 
+    const bool hasExtras = processor.getSoundVersion() >= 1;   // on/off and recordings came with sound 1.1
+    for (auto* c : std::initializer_list<juce::Component*> { &onToggle, &refToggle, &refMix, &refMixLabel, &samplesButton })
+    {
+        c->setEnabled (hasExtras);
+        if (! hasExtras)
+            c->setAlpha (0.4f);
+    }
+
     const auto info = processor.getReferenceInfo (slot);
     const auto name = processor.getSlotName (slot);
     juce::String text;
-    if (info.loading)
+    if (! hasExtras)
+        text = "Instrument on/off and reference recordings start with sound 1.1.";
+    else if (info.loading)
         text = "Loading recordings...";
     else if (info.numSamples == 0)
         text = "No recordings in the " + (info.folder.isNotEmpty() ? info.folder : name) + " folder yet. Press Samples...";
@@ -542,7 +552,8 @@ public:
         // Header.
         title.setText (juce::String (PluginConfig::displayName).toUpperCase(), juce::dontSendNotification);
         styleCaption (title, 26.0f, true);
-        subtitle.setText ("physical-model winds, east & west", juce::dontSendNotification);
+        subtitle.setText (PluginConfig::updatesInPlace ? juce::String ("physical-model winds, east & west   v") + JucePlugin_VersionString
+                                                       : juce::String ("physical-model winds, east & west"), juce::dontSendNotification);
         styleCaption (subtitle, 13.0f, false);
         addAndMakeVisible (title);
         addAndMakeVisible (subtitle);
@@ -574,6 +585,29 @@ public:
             processor.setTooltipsEnabled (tooltips.getToggleState());
             editor.applyTheme();
         };
+
+#if WM_VARIANT >= 5
+        // Which version's sound the project plays with.
+        soundLabel.setText ("Sound", juce::dontSendNotification);
+        styleCaption (soundLabel, 12.5f, true);
+        soundLabel.setJustificationType (juce::Justification::centredRight);
+        const char* what[] { "the original", "realism, references", "Eastern playing", "traditional ranges",
+                             "measured western", "measured Eastern" };
+        for (int v = PluginConfig::latestSound; v >= 0; --v)
+            soundBox.addItem (juce::String (PluginConfig::soundNames[v]) + ": " + what[v]
+                                  + (v == PluginConfig::latestSound ? "  (newest)" : ""), v + 1);
+        soundBox.setTooltip ("Sound: which version of Wind Morph this project plays like. Every project keeps the sound it was made with, "
+                             "so updating the plugin never changes a saved song; new instances start on the newest. "
+                             "Choose a newer one to bring this project up to date (controls the chosen sound doesn't use are dimmed).");
+        soundBox.onChange = [this]
+        {
+            const int id = soundBox.getSelectedId();
+            if (id > 0 && id - 1 != processor.getSoundVersion())
+                processor.setSoundVersion (id - 1);
+        };
+        addAndMakeVisible (soundLabel);
+        addAndMakeVisible (soundBox);
+#endif
 
         // Instrument cards.
         for (int s = 0; s < 2; ++s)
@@ -708,6 +742,9 @@ public:
     void applyTheme (const Theme& th)
     {
         theme = th;
+#if WM_VARIANT >= 5
+        soundLabel.setColour (juce::Label::textColourId, th.text);
+#endif
         for (auto* l : { &title, &subtitle, &morphReadout, &morphLabelA, &morphLabelB, &playModeLabel, &breathLabel, &status,
                          &instrumentInfo[0], &instrumentInfo[1], &instrumentFacts[0], &instrumentFacts[1] })
             l->setColour (juce::Label::textColourId, th.text);
@@ -733,6 +770,11 @@ public:
     {
         darkMode.setToggleState (processor.isDarkMode(), juce::dontSendNotification);
         tooltips.setToggleState (processor.areTooltipsEnabled(), juce::dontSendNotification);
+        const int sound = processor.getSoundVersion();
+        juce::ignoreUnused (sound);
+#if WM_VARIANT >= 5
+        soundBox.setSelectedId (sound + 1, juce::dontSendNotification);
+#endif
 
         const auto patchName = processor.getPatchName();
         patchButton.setButtonText ((patchName.isNotEmpty() ? patchName : juce::String ("Untitled")) + juce::String::fromUTF8 ("  \xe2\x96\xbe"));
@@ -764,7 +806,7 @@ public:
             else
                 instrumentInfo[s].setText ({}, juce::dontSendNotification);
 #if WM_VARIANT >= 4
-            if (wm::findRadiation (name.toStdString()) != nullptr)
+            if (wm::findRadiation (name.toStdString(), processor.getSoundVersion()) != nullptr)
                 facts << "   |   measured";
 #endif
             if (processor.isSlotEdited (s))
@@ -790,7 +832,15 @@ public:
                 info << (s == 0 ? "A  " : "B  ") << name << ": "
                      << (notes.isNotEmpty() ? notes : juce::String ("western instrument, played as in Wind Morph 2")) << "\n";
             }
+            if (sound < 2)
+                info = "Eastern playing starts with sound 1.2: this project plays every instrument as Wind Morph 1.0/1.1 did. "
+                       "Choose a newer Sound at the top to use it.";
             traditionInfo.setText (info.trimEnd(), juce::dontSendNotification);
+            for (auto* c : std::initializer_list<juce::Component*> { &tradition, &drone, &tuning, &tonic, &tuningLabel, &tonicLabel })
+            {
+                c->setEnabled (sound >= 2);
+                c->setAlpha (sound >= 2 ? 1.0f : 0.4f);
+            }
         }
 #endif
         updateMorphReadout();
@@ -805,7 +855,12 @@ public:
         keyboard.setRange (r, limited);
 
         juce::String text;
-        if (! limited)
+        const bool hasRanges = processor.getSoundVersion() >= 3;
+        rangeMode.setEnabled (hasRanges);
+        rangeMode.setAlpha (hasRanges ? 1.0f : 0.4f);
+        if (! hasRanges)
+            text = "Ranges start with sound 1.3: this project plays every note, as it always did. Choose a newer Sound at the top to use them.";
+        else if (! limited)
             text = "Any note: the whole keyboard plays, beyond what the real instruments can reach.";
         else
         {
@@ -921,6 +976,10 @@ public:
         loadPatch.setBounds (760, 16, 118, 32);
         darkMode.setBounds (930, 18, 110, 28);
         tooltips.setBounds (1050, 18, 110, 28);
+#if WM_VARIANT >= 5
+        soundLabel.setBounds (884, 50, 58, 22);
+        soundBox.setBounds (946, 50, 214, 22);
+#endif
 
         // Morph strip.
         cardA = { 16, 76, 300, 168 };
@@ -1003,6 +1062,10 @@ public:
     Theme theme = Theme::creamsicle();
 
     juce::Label title, subtitle;
+#if WM_VARIANT >= 5
+    juce::Label soundLabel;
+    juce::ComboBox soundBox;
+#endif
     juce::TextButton prevPatch, patchButton, nextPatch, savePatch, loadPatch;
     juce::ToggleButton darkMode, tooltips;
 

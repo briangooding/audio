@@ -91,6 +91,21 @@ public:
     /** Copies the most recent output into `dest` (oldest first), for the scope. */
     void copyScope (float* dest, int numSamples) const noexcept;
 
+    /** The sound version this project plays with (an index into
+        PluginConfig::soundNames). Saved with the project, so an update never
+        changes how a saved song sounds. Fixed for the older, separate plugins. */
+    int getSoundVersion() const noexcept
+    {
+#if WM_VARIANT >= 5
+        return soundVersion.load (std::memory_order_relaxed);
+#else
+        return WM_VARIANT;
+#endif
+    }
+
+    /** Moves the project to another sound version. Message thread only. */
+    void setSoundVersion (int);
+
 #if WM_VARIANT >= 1
     //==========================================================================
     // Wind Morph 2: reference recordings and instrument on/off.
@@ -191,6 +206,10 @@ private:
     std::bitset<128> silencedNotes;                            // notes left out, so their note-offs are too (audio thread)
     wm::NoteRange rangeAt (float morph) const noexcept;
     wm::NoteRange currentRange() const noexcept               { return rangeAt (targetMorph()); }
+#endif
+#if WM_VARIANT >= 5
+    std::atomic<int> soundVersion { PluginConfig::latestSound };
+    void loadState (juce::ValueTree state, int sound);
 #endif
     float targetMorph() const noexcept                         { return juce::jlimit (0.0f, 1.0f, morphParam->load() + wheelParam->load() * modWheel); }
     juce::HeapBlock<float> mono;

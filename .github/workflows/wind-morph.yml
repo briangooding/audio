@@ -10,12 +10,12 @@ on:
 permissions:
   contents: read
 
-# Only the newest plugin is built and shipped, for Windows only. When a new
-# version is added, change these three lines.
+# Only the one plugin, Wind Morph (updated in place, version in CMakeLists.txt),
+# is built and shipped, for Windows only.
 env:
-  PLUGIN_TARGET: WindMorph5
-  PLUGIN_NAME: Wind Morph 5
-  ARTIFACT_NAME: WindMorph5-Windows
+  PLUGIN_TARGET: WindMorph
+  PLUGIN_NAME: Wind Morph
+  ARTIFACT_NAME: WindMorph-Windows
 
 jobs:
   build:

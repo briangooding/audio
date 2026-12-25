@@ -1,9 +1,21 @@
 #pragma once
 
 /** The same sources build every version of the plugin, each adding to the one
-    before (the same scheme as Photo Freq and Infinite Bow). A new version has
-    its own name, plugin code, bundle id and saved-state type, so a host lists
-    them as separate plugins and projects that use an older one keep working.
+    before.
+
+    From 1.5.0 there is one plugin, "Wind Morph", that updates in place: its
+    version is MAJOR.MINOR.PATCH (CMakeLists.txt), it keeps the original's
+    plugin code, bundle id and saved-state type, and every project remembers
+    the *sound version* it was made with and keeps playing with it. Sound
+    version N plays exactly as variant N below did (tested bit for bit against
+    the old builds), so an update never changes a saved song; a new instance
+    starts on the newest sound.
+
+    Variants 1 to 4 were shipped as separate plugins (Wind Morph 2 to 5) before
+    that. They are still built from these sources, frozen, so projects that use
+    them keep working; nothing new goes into them.
+
+    Variant, the plugin it shipped as, and what it added:
 
     0  Wind Morph    the original: two instruments, morph, factory patches.
     1  Wind Morph 2  adds: switch either instrument off to hear the other on
@@ -23,14 +35,30 @@
                      trumpet and trombone pass through a filter fitted to
                      recordings of the real instruments, so their harmonics
                      (the bell's and reed's resonances) match the real ones.
+    5  Wind Morph 1.5.0, the one plugin that updates in place, playing any
+                     sound version 1.0 to 1.5. Sound 1.5 adds measured
+                     radiation for the Eastern instruments with recordings.
+
+    Sound versions: 1.0 = variant 0 (Wind Morph), 1.1 = variant 1 (Wind Morph 2),
+    1.2 = variant 2 (Wind Morph 3), 1.3 = variant 3 (Wind Morph 4),
+    1.4 = variant 4 (Wind Morph 5), 1.5 = new in 1.5.0. Add one per MINOR release
+    that changes the sound; a PATCH release never changes it.
 */
 #ifndef WM_VARIANT
- #define WM_VARIANT 4
+ #define WM_VARIANT 5
 #endif
 
 namespace PluginConfig
 {
-#if WM_VARIANT >= 4
+    /** The sound versions a build can play (index = sound version), and the newest. */
+    constexpr const char* soundNames[] { "1.0", "1.1", "1.2", "1.3", "1.4", "1.5" };
+    constexpr int latestSound = WM_VARIANT;
+
+#if WM_VARIANT >= 5
+    constexpr const char* displayName = "Wind Morph";
+    constexpr const char* stateType = "WindMorph";
+    constexpr bool updatesInPlace = true;
+#elif WM_VARIANT >= 4
     constexpr const char* displayName = "Wind Morph 5";
     constexpr const char* stateType = "WindMorph5";
 #elif WM_VARIANT >= 3
@@ -45,5 +73,8 @@ namespace PluginConfig
 #else
     constexpr const char* displayName = "Wind Morph";
     constexpr const char* stateType = "WindMorph";
+#endif
+#if WM_VARIANT < 5
+    constexpr bool updatesInPlace = false;
 #endif
 }
