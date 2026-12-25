@@ -103,21 +103,41 @@ in the last skin you picked. The window can be resized; it keeps its shape.
 
 ### Versions
 
-Each new version is a separate plugin with its own name and IDs, so a project
-that uses an older one keeps loading it and sounding the same.
+Wind Morph is one plugin, numbered 1.x.x, that updates in place: install a new
+version over the old one and every project that already uses it keeps loading
+and keeps its sound.
 
-| Version | Plugin | What it adds |
+- **Minor** (1.5.0, 1.6.0): a sound change. Each adds a **sound version**.
+- **Patch** (1.5.1): fixes that never change the sound.
+
+**How old projects keep their sound.** Every project saves the sound version it
+was made with, and plays with it when it is opened again, even in a newer Wind
+Morph. A new instance starts on the newest sound. The **Sound** menu in the
+header shows the project's sound version and can move it to another. Settings
+that an older sound doesn't have are greyed out on it.
+
+| Sound | Release | What it adds |
 | --- | --- | --- |
-| 1 | Wind Morph | Two instruments, morph, 33 factory patches, saved patches, two skins |
-| 2 | Wind Morph 2 | Switch either instrument off; reference recordings of real instruments, blended with or instead of the model; more realistic breath, pitch and body |
-| 3 | Wind Morph 3 | Eastern playing: natural scales with veiled half-holed notes, grace notes, enbai, meend and yuri, each instrument's own body, free reeds, the dimo and the hulusi's drone, optional traditional intonation |
-| 4 | Wind Morph 4 | Traditional ranges: each instrument plays only the notes the real one can, and the keyboard greys out the rest and marks where the range ends |
-| 5 | Wind Morph 5 | Measured radiation: oboe, bassoon, alto sax, horn, trumpet and trombone filtered to match recordings of the real instruments |
+| 1.0 | Wind Morph | Two instruments, morph, 33 factory patches, saved patches, two skins |
+| 1.1 | Wind Morph 2 | Switch either instrument off; reference recordings of real instruments, blended with or instead of the model; more realistic breath, pitch and body |
+| 1.2 | Wind Morph 3 | Eastern playing: natural scales with veiled half-holed notes, grace notes, enbai, meend and yuri, each instrument's own body, free reeds, the dimo and the hulusi's drone, optional traditional intonation |
+| 1.3 | Wind Morph 4 | Traditional ranges: each instrument plays only the notes the real one can, and the keyboard greys out the rest and marks where the range ends |
+| 1.4 | Wind Morph 5 | Measured radiation: oboe, bassoon, alto sax, horn, trumpet and trombone filtered to match recordings of the real instruments |
+| 1.5 | Wind Morph 1.5.0 | Measured Eastern instruments: dizi, bansuri, duduk, ney and shakuhachi matched to recordings |
 
-All five can be installed at once. Patches saved in an older version open in a
-newer one (missing settings keep their current values; a version 1 patch turns
-both instruments on); a newer patch opens in an older version with the new
-settings ignored.
+**Before 1.5.0** each version was a separate plugin (Wind Morph, Wind Morph 2
+to 5). Projects made with those keep working:
+
+- Projects made with the original **Wind Morph** open in Wind Morph 1.5.0 (it is
+  the same plugin, with the same ID) and play on sound 1.0, exactly as before.
+  This was checked sample by sample on every factory patch and on random
+  settings, before and after saving the project again.
+- **Wind Morph 2 to 5** stay installable as they were, so projects that use them
+  keep loading. Their saved settings also open in Wind Morph 1.5.0 (copy a
+  patch across, or load a `.wmpatch`) and play on sound 1.1 to 1.4 with the
+  same result, checked the same way.
+
+Patches (`.wmpatch`) from any version open in any newer one.
 
 #### Wind Morph 2
 
@@ -324,9 +344,7 @@ the particular notes.
 **Left as they were:** the flute (already the closest, and the filter made it
 worse), the clarinet (what's wrong is its odd/even harmonic balance, which a
 filter can't create), piccolo, recorder and pan flute (no recordings), and the
-Eastern instruments. Recordings for them couldn't be fetched this time:
-Wikimedia Commons refuses automated requests from the build machine's network
-and Freesound blocks downloads without an account. YouTube was not used: copying
+Eastern instruments (measured in 1.5.0, below). YouTube was not used: copying
 its audio breaks its terms of service and the performances are copyrighted.
 Their Wind Morph 4 sound is unchanged (checked bit for bit).
 
@@ -339,6 +357,60 @@ Musical Instrument Samples (free for any use). They are not part of this
 repository; only the fitted numbers are. `tools/measure/` has the scripts that
 download them, measure both and fit the filters, so the comparison can be run
 again or extended to more instruments.
+
+#### Wind Morph 1.5.0
+
+The first release numbered 1.x.x (see Versions): one plugin that updates in
+place, with the **Sound** menu. Its new sound, 1.5, does for the Eastern
+instruments what 1.4 did for the western ones.
+
+**Where the recordings came from.** There is no library of single Eastern notes
+like Iowa's, so 1.5 uses recordings of scales and melodies from
+[Freesound](https://freesound.org), only those under CC0 or CC BY and only
+plain, dry playing (no reverb, filtering or stretching). A pitch tracker finds
+each note held steadily for at least 0.4 s, and its middle part is measured
+the same way as an Iowa note.
+
+**What the comparison found.** The real instruments have strong even
+harmonics, which the model's tubes almost never make: on the duduk, the odd
+harmonics were 45 to 57 dB above the even ones where the recordings show 5 to 20.
+On a real end-blown flute or double reed, even harmonics come from the
+lopsided way the air jet or the reed opens and closes. Most also have more
+breath in the tone.
+
+**What changed.** For these instruments, sound 1.5 adds even harmonics the way a
+lopsided jet or reed makes them (in proportion to the tone, so soft and loud
+notes keep the same balance), breath noise mixed with the tone, and the
+measured filter on top of both. Both were fitted on half the notes and checked
+on the other half. Every note keeps its 1.4 loudness, and the pitch is
+unchanged.
+
+| Instrument | Notes measured | Sound 1.4 | Sound 1.5 |
+| --- | --- | --- | --- |
+| Duduk | 15 | 26.7 | 11.1 |
+| Shakuhachi | 7 | 20.3 | 11.8 |
+| Bansuri | 12 | 17.8 | 12.9 |
+| Dizi | 8 | 19.0 | 13.7 |
+| Ney | 18 | 13.3 | 7.3 |
+
+On the duduk the filter on top didn't help any further on notes it wasn't fitted
+to, so it gets the even harmonics and breath only. The shakuhachi is the least
+certain: one recording, of one player.
+
+**Left as they were:** the xiao, hulusi, bawu, sheng, suona, shehnai and
+hichiriki. No clean held notes of them could be found under a free license. The
+one hulusi clip was too short and unsteady, and the others were missing, played
+with other instruments, or had reverb added. The western instruments are
+unchanged too. All of these are bit-identical to sound 1.4 (tested).
+
+**Recordings used** (not part of this repository; `tools/measure/fetch_freesound.py` fetches them):
+
+1. Dizi: [Hypnotriod](https://freesound.org/people/Hypnotriod/sounds/384956/), 8 natural notes, CC0
+2. Bansuri: [sankalp](https://freesound.org/people/sankalp/sounds/179693/), 5 recordings, CC BY 4.0
+3. Duduk: [juskiddink](https://freesound.org/people/juskiddink/sounds/180004/), 3 recordings, CC BY 4.0
+4. Duduk: [ethnictune](https://freesound.org/people/ethnictune/sounds/352572/), 1 recording, CC0
+5. Ney: [avnonsen](https://freesound.org/people/avnonsen/sounds/440815/), 3 recordings, CC0
+6. Shakuhachi: [makenoisemusic](https://freesound.org/people/makenoisemusic/sounds/470651/) (Todd Barton), CC0
 
 ## How to use
 
@@ -371,6 +443,8 @@ Performance:
   Wheel** (to morph), **Reverb**, **Room**, **Gain**.
 - **Range** (beside the keyboard): *Traditional* plays only the instrument's
   real range; *Any note* plays every key.
+- **Sound** (in the header): the sound version this project plays with (see
+  Versions). New instances use the newest; older projects keep theirs.
 
 The **on-screen keyboard** plays too. Hover over any control for an
 explanation (the **Tooltips** switch turns these off).
@@ -389,16 +463,17 @@ GCC/Clang). JUCE 8 is downloaded during configuration.
     cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
     cmake --build build --config Release
 
-This builds every version (`WindMorph` to `WindMorph5`). Add `--target
-WindMorph5_VST3` to build just the newest. The plugin ends up in
-`build/WindMorph5_artefacts/Release/VST3` (on macOS an
+This builds Wind Morph and the frozen Wind Morph 2 to 5. Add `--target
+WindMorph_VST3` to build just Wind Morph. The plugin ends up in
+`build/WindMorph_artefacts/Release/VST3` (on macOS an
 AU is built too). Linux also needs the development packages for ALSA, X11
 (Xext, Xrandr, Xinerama, Xcursor, Xcomposite), FreeType and Fontconfig.
 
 #### Tests
 
-    build/WindMorph5RenderTest_artefacts/Release/WindMorph5RenderTest [output-dir]
-    build/WindMorph5HostCheck_artefacts/Release/WindMorph5HostCheck "build/WindMorph5_artefacts/Release/VST3/Wind Morph 5.vst3"
+    build/WindMorphRenderTest_artefacts/Release/WindMorphRenderTest [output-dir]
+    build/WindMorphHostCheck_artefacts/Release/WindMorphHostCheck "build/WindMorph_artefacts/Release/VST3/Wind Morph.vst3"
+    build/WindMorphCompatCheck_artefacts/Release/WindMorphCompatCheck old.vst3 "build/WindMorph_artefacts/Release/VST3/Wind Morph.vst3" [random-runs]
 
 The render test plays every instrument across its range and checks its pitch
 (within 12 cents) and level. It also sweeps every Morphs patch from A to B
@@ -422,9 +497,19 @@ bit-identical to Wind Morph 4 when off and on instruments without one, that
 trumpet, trombone, bassoon and horn get brighter like the real ones, that
 every measured instrument stays in tune across its range with each note within
 3.5 dB of its Wind Morph 4 loudness, and that morphing between two measured
-instruments stays smooth. Given an output directory it
+instruments stays smooth. For 1.5.0 it checks that each project keeps its sound
+version, that old states (which have none) get theirs from the plugin that made
+them, that sound 1.0 to 1.2 ignore ranges, that only the five measured Eastern
+instruments change on sound 1.5, that they gain real even harmonics, stay in
+tune with each note within 3.5 dB of its 1.4 loudness, and morph smoothly.
+Given an output directory it
 writes demo recordings and screenshots there. The host check loads the built
-VST3 through a VST3 host and plays a note.
+VST3 through a VST3 host and plays a note. The compatibility check loads an
+earlier release's VST3 (for example Wind Morph 1 or Wind Morph 5, built from
+an older commit) beside the new one. For every factory patch and some random
+settings, it moves the old one's saved state into the new one, saves and
+reopens it again, and requires all three to play a phrase with identical samples.
+Run it against every earlier release before each new version.
 
 #### Known limits
 
@@ -442,13 +527,14 @@ notes speak within about 0.2 seconds.
 
 ### Layout
 
-- `Source/PluginConfig.h`: which version the sources build (`WM_VARIANT`)
+- `Source/PluginConfig.h`: which build the sources make (`WM_VARIANT`: 5 for
+  Wind Morph 1.x, 1 to 4 for the frozen Wind Morph 2 to 5) and the sound versions
 - `Source/WindModel.*`: the physical models, voices, intonation, morph, the
   reference-recording player and Wind Morph 3's Eastern playing (no JUCE, so it
   can be tested on its own)
 - `Source/Instruments.*`: the instrument library, factory patches, the
   Eastern instruments' traditions, Wind Morph 4's traditional ranges and
-  Wind Morph 5's measured radiation
+  the measured radiation (western from sound 1.4, Eastern from 1.5)
 - `tools/measure/`: scripts that compare the model with recordings and fit
   the measured radiation (see its README)
 - `Source/PluginProcessor.*`: parameters, MIDI, reverb, patches, state
@@ -467,11 +553,11 @@ with one of those.
 Every push that changes this folder builds Wind Morph for Windows
 (`.github/workflows/wind-morph.yml` at the repository root; it can also be run
 by hand from the **Actions** tab). Open the latest **Wind Morph** run under the
-**Actions** tab and download `WindMorph5-Windows` (the newest version only;
-earlier builds stay available in older runs). It contains `Wind Morph 5.vst3`, the standalone
-`Wind Morph 5.exe`, and a `Demos` folder with recordings of the instruments and
+**Actions** tab and download `WindMorph-Windows`. It contains `Wind Morph.vst3`, the standalone
+`Wind Morph.exe`, and a `Demos` folder with recordings of the instruments and
 morphs made by the test run. Copy the `.vst3` to:
 
-`C:\Program Files\Common Files\VST3`, then rescan plugins in your DAW. The
+`C:\Program Files\Common Files\VST3`, replacing any older `Wind Morph.vst3`
+(projects keep their sound), then rescan plugins in your DAW. The
 build isn't signed with a developer certificate, so Windows may ask before
 running the standalone app the first time.

@@ -3,19 +3,27 @@
 One folder per project (`ear-trainer/`, `audio-sampling/`, `photo-to-frequency/`, `wind-morph/`,
 `infinite-bow/`). Add new audio projects as new folders and list them in `README.md`.
 
-## Standing rule: every change to a plugin ships as a new numbered version
+## Standing rule: plugin updates never break a project that uses the plugin
 
-Plugins get used inside the user's music projects. Changing one in place can break those projects
+Plugins get used inside the user's music projects. Changing one carelessly can break those projects
 (a different plugin ID, renamed parameters or a changed saved-state format makes the host fail to load
-or silently reset them). So when the user asks for a modification to a plugin:
+or silently reset them, and a changed sound changes a finished mix). The user wants plugins numbered
+**1.x.x** and updated in place, without breaking anything:
 
-- Do **not** edit the shipped version. Add the **next numbered variant** (Wind Morph 3, Infinite Bow 2,
-  Photo Freq 4, ...), building on the previous one, unless the user says otherwise.
-- Each variant has its own product name, plugin code, bundle ID and saved-state type, so the host sees it
-  as a separate plugin and every older version keeps loading and sounding exactly as before.
-- Older variants stay in the sources unchanged. Only test the newest one locally.
-- CI builds, tests and ships only the newest variant, Windows only.
-- Document each version in its own section of that plugin's `README.md`.
+- A plugin keeps one name, plugin code, bundle ID and saved-state type for good.
+- **Minor** version (1.6.0): any change to the sound. The plugin saves a **sound version** in every
+  project and plays each project with the sound it was made with. New instances use the newest sound,
+  and every older sound stays bit-identical. Gate new sound behind it.
+- **Patch** version (1.5.1): fixes that never change the sound.
+- **Major** (2.0.0) only when old projects can't be kept working, and then as a separate plugin with new IDs.
+- Never remove or rename a parameter ID; only add parameters. Keep every old saved state and patch loadable.
+- Before each release, check the new build against the previous releases (state in, identical sound out).
+- CI builds, tests and ships only the current plugin, Windows only.
+- Document each minor version in its own section of that plugin's `README.md`.
+
+Wind Morph has moved to this scheme (1.5.0). Infinite Bow and Photo Freq still use the older one
+(each change a new numbered plugin: Infinite Bow 2, Photo Freq 4, ...). Move each to this scheme
+the next time it changes, keeping its existing numbered plugins frozen so projects that use them keep loading.
 
 Each plugin's folder has a `CLAUDE.md` with the details.
 

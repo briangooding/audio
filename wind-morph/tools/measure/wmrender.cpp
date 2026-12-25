@@ -1,6 +1,8 @@
 // wmrender <instrument> <velocity> <seconds> <out.f32> <note>... [key=value overrides]
-// Renders each note through the Wind Morph engine (Wind Morph 4 playing; WM_MEASURED=1 adds Wind Morph 5's
-// measured radiation), dry, 48 kHz, float32 mono,
+// Renders each note through the Wind Morph engine, dry, 48 kHz, float32 mono, playing as sound 1.3
+// (Wind Morph 4). WM_MEASURED=1 adds the measured radiation of sound WM_SOUND (default: the newest).
+// WM_RAD="hp,hpQ,f1,g1,q1,f2,g2,q2,f3,g3,q3,lp,lpQ,even,breathDb" tries a radiation instead (no trim),
+// for fitting one.
 // notes back to back, each <seconds> long including a 0.4 s release.
 #include "Instruments.h"
 #include <cstdio>
@@ -27,13 +29,32 @@ int main (int argc, char** argv)
         F(vibDepth) F(vibRate) F(scoop) F(attack) F(release) F(level)
     }
     const double sr = 48000.0;
+    const Radiation* rad = findRadiation (def.name, getenv ("WM_SOUND") ? atoi (getenv ("WM_SOUND")) : 1 << 20);
+    Radiation trial;
+    if (const char* spec = getenv ("WM_RAD"))
+    {
+        float v[15] {};
+        int count = 0;
+        for (const char* q = spec; count < 15 && *q; ++count)
+        {
+            v[count] = (float) atof (q);
+            q = strchr (q, ',');
+            if (! q) { ++count; break; }
+            ++q;
+        }
+        trial.hpHz = v[0]; trial.hpQ = v[1];
+        trial.peakHz = { v[2], v[5], v[8] }; trial.peakDb = { v[3], v[6], v[9] }; trial.peakQ = { v[4], v[7], v[10] };
+        trial.lpHz = v[11]; trial.lpQ = v[12]; trial.even = v[13]; trial.breathDb = count > 14 ? v[14] : -200.0f;
+        rad = &trial;
+    }
+    const bool measured = getenv ("WM_MEASURED") != nullptr || getenv ("WM_RAD") != nullptr;
     FILE* f = fopen (argv[4], "wb");
     for (int n : notes)
     {
         WindEngine e; e.prepare (sr);
-        PerformanceParams perf; perf.enhanced = true; perf.eastern = true; perf.drone = 0.0f; perf.measured = getenv ("WM_MEASURED") != nullptr;
+        PerformanceParams perf; perf.enhanced = true; perf.eastern = true; perf.drone = 0.0f; perf.measured = measured;
         e.setInstruments (p, p); e.setPerformance (perf);
-        e.setTraditions (findTradition (def.name), findTradition (def.name)); e.setRadiations (findRadiation (def.name), findRadiation (def.name));
+        e.setTraditions (findTradition (def.name), findTradition (def.name)); e.setRadiations (rad, rad);
         e.reset();
         e.noteOn (n, vel);
         const int total = (int) (secs * sr), offAt = (int) ((secs - 0.4) * sr);

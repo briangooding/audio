@@ -4,11 +4,36 @@ from load_refs import load
 from features import features, distance
 HERE = os.path.dirname(os.path.abspath(__file__))
 REFS = os.path.join(HERE, "refs", "iowa")
-RANGES = {"Flute":(60,96),"Oboe":(58,93),"Clarinet":(50,94),"Bassoon":(34,76),"Alto Sax":(49,80),"French Horn":(35,77),"Trumpet":(52,82),"Trombone":(40,77)}
+RANGES = {"Flute":(60,96),"Oboe":(58,93),"Clarinet":(50,94),"Bassoon":(34,76),"Alto Sax":(49,80),"French Horn":(35,77),"Trumpet":(52,82),"Trombone":(40,77),
+          # Eastern: held notes found in Freesound recordings (fetch_freesound.py), measured the same way
+          "Dizi":(67,93),"Bansuri":(57,86),"Duduk":(54,71),"Ney":(55,86),"Shakuhachi":(62,86),"Hulusi":(60,74)}
+FREESOUND = os.path.join(HERE, "refs", "fs")
 SECS = 2.4
 
 _cache = {}
+def held(inst):
+    """Notes measured from the held notes of melodies and scales (averaged where a note is held more than once)."""
+    from segments import held_notes
+    lo, hi = RANGES[inst]
+    per = {}
+    for p in sorted(glob.glob(os.path.join(FREESOUND, inst, "*.*"))):
+        if p.endswith(".json"): continue
+        for note, detune, seg in held_notes(load(p), 48000, lo, hi):
+            f = features(seg, 48000, note, steady_start=0.0, steady_len=len(seg) / 48000)
+            if f: per.setdefault(note, []).append(f)
+    out = {}
+    for n, fs in per.items():
+        K = min(len(f["harm"]) for f in fs)
+        lin = np.mean([10 ** (f["harm"][:K] / 10) for f in fs], axis=0)
+        f = dict(fs[0]); f["harm"] = 10 * np.log10(lin / lin.sum() + 1e-12)
+        f["cent"] = float((lin * np.arange(1, K + 1)).sum() / lin.sum())
+        f["noise"] = float(np.mean([g["noise"] for g in fs])); f["oddev"] = float(np.mean([g["oddev"] for g in fs]))
+        out[n] = f
+    return out
+
 def real(inst):
+    if inst not in _cache and os.path.isdir(os.path.join(FREESOUND, inst)) and not os.path.isdir(os.path.join(REFS, inst.replace(" ", "_"))):
+        _cache[inst] = held(inst)
     if inst not in _cache:
         out = {}
         lo, hi = RANGES[inst]
@@ -20,10 +45,10 @@ def real(inst):
         _cache[inst] = out
     return _cache[inst]
 
-def model(inst, notes, overrides=None, tmp=os.path.join(tempfile.gettempdir(), "wm-model.f32")):
+def model(inst, notes, overrides=None, tmp=os.path.join(tempfile.gettempdir(), "wm-model.f32"), env=None):
     args = [os.path.join(HERE, "wmrender"), inst, "1.0", str(SECS), tmp] + [str(n) for n in notes]
     args += [f"{k}={v}" for k, v in (overrides or {}).items()]
-    subprocess.run(args, check=True)
+    subprocess.run(args, check=True, env=dict(os.environ, **(env or {})))
     y = np.fromfile(tmp, dtype=np.float32).astype(np.float64)
     L = int(SECS * 48000)
     res = {}
@@ -38,9 +63,9 @@ def model(inst, notes, overrides=None, tmp=os.path.join(tempfile.gettempdir(), "
         res[n] = f
     return res
 
-def score(inst, overrides=None, verbose=False):
-    R = real(inst); notes = sorted(R)
-    M = model(inst, notes, overrides)
+def score(inst, overrides=None, verbose=False, env=None, notes=None):
+    R = real(inst); notes = notes or sorted(R)
+    M = model(inst, notes, overrides, env=env)
     ds = []; rows = []
     for n in notes:
         if M[n] is None:

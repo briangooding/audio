@@ -974,11 +974,15 @@ public:
         nextPatch.setBounds (590, 16, 32, 32);
         savePatch.setBounds (636, 16, 118, 32);
         loadPatch.setBounds (760, 16, 118, 32);
+#if WM_VARIANT >= 5
+        // Two rows inside the header bar: the switches, then the sound version.
+        darkMode.setBounds (946, 5, 104, 24);
+        tooltips.setBounds (1056, 5, 104, 24);
+        soundLabel.setBounds (884, 33, 58, 24);
+        soundBox.setBounds (946, 33, 214, 24);
+#else
         darkMode.setBounds (930, 18, 110, 28);
         tooltips.setBounds (1050, 18, 110, 28);
-#if WM_VARIANT >= 5
-        soundLabel.setBounds (884, 50, 58, 22);
-        soundBox.setBounds (946, 50, 214, 22);
 #endif
 
         // Morph strip.

@@ -706,6 +706,8 @@ void WindVoice::updateRadiation (const ControlFrame& c) noexcept
         radNow[k] = r;
         if (r == nullptr)
             continue;
+        evenEnv[k] = evenX[k] = evenY[k] = 0.0f;
+        radBreath[k] = r->breathDb > -100.0f ? std::pow (10.0f, r->breathDb / 20.0f) : 0.0f;
         auto& f = radFilter[k];
         f[0].setHighPass (sr, r->hpHz, r->hpQ);
         f[1].setHighPass (sr, r->hpHz, r->hpQ);
@@ -991,6 +993,23 @@ void WindVoice::render (float* out, int numSamples, const ControlFrame& c,
                 float yk = y;
                 if (radNow[k] != nullptr)
                 {
+                    const float even = radNow[k]->even;
+                    if (even > 0.0f || radBreath[k] > 0.0f)
+                    {
+                        // Scaled to the tone's own level, so soft and loud notes keep the same balance.
+                        evenEnv[k] += (std::abs (yk) - evenEnv[k]) * 0.002f;
+                        const float a = evenEnv[k] * 1.5708f + 1.0e-5f;
+                        float add = even * yk * yk / a;
+                        if (radBreath[k] > 0.0f)
+                        {
+                            radSeed = radSeed * 1664525u + 1013904223u;
+                            add += a * radBreath[k] * (float) (int32_t) radSeed * 4.656613e-10f;
+                        }
+                        const float dcFree = add - evenX[k] + 0.995f * evenY[k];
+                        evenX[k] = add;
+                        evenY[k] = dcFree;
+                        yk += dcFree;
+                    }
                     for (auto& f : radFilter[k])
                         yk = f.process (yk);
                     radGain[k] += (radGainTarget[k] - radGain[k]) * 0.002f;

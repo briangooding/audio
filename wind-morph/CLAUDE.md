@@ -1,11 +1,33 @@
 # Working on Wind Morph
 
-Standing rule (see the root `CLAUDE.md`): every requested modification is a **new numbered variant**
-(Wind Morph 2, Wind Morph 3, ...), never an in-place edit of the shipped one, so projects that already
-use an older version keep working.
+Versioning (since 1.5.0, see the root `CLAUDE.md`): Wind Morph is **one plugin, numbered 1.x.x, that
+updates in place** without breaking projects that already use it. It keeps the original's name
+`Wind Morph`, plugin code `Wmp1`, bundle ID `com.windmorph.plugin` and state type `WindMorph`: never change them.
 
-Shipped versions (never change a shipped version's name, plugin code, bundle ID, parameter IDs, patch
-format, saved-state type or sound):
+- The version is `project(WindMorph VERSION ...)` in `CMakeLists.txt`.
+- **Minor** (1.6.0, ...): any change to the sound. Add a new **sound version** (`soundNames` in
+  `Source/PluginConfig.h`; bump `WM_VARIANT` only if code must be compiled out of the old builds, normally
+  not) and gate the new behavior with `getSoundVersion() >= N` (processor) or a runtime flag/table entry
+  (`findRadiation`'s `since`). Every older sound version must stay bit-identical. Add its line to the Sound
+  menu in `PluginEditor.cpp`.
+- **Patch** (1.5.1, ...): fixes that don't change the sound of any sound version.
+- **Major** (2.0.0): only for a change that can't keep old projects working, and then as a new plugin
+  (new name, code, bundle ID, state type). Avoid it.
+- Every project saves `soundVersion`; one without it infers it from its state type (`WindMorph` = 1.0,
+  `WindMorphN` = sound N-1). New instances get the newest.
+- Never remove or rename a parameter ID or change a parameter's range or choices; only add parameters
+  (`loadState` fills in missing ones with defaults). Keep every old state type and `.wmpatch` loadable.
+- Before each release run `WindMorphCompatCheck` against every earlier release's VST3 (build them from
+  their commits, e.g. in a git worktree): all must report "identical".
+- Test locally with `WindMorphRenderTest`, `WindMorphHostCheck`. CI ships only `WindMorph` (Windows).
+- Add a "Wind Morph 1.x.0" section to `README.md` and a row to its Sound table.
+
+**Frozen legacy builds.** Before 1.5.0 each change was a separate plugin. These stay in the sources so
+projects that use them keep loading. Never change their `wm_add_plugin` lines or their sound; the code
+they compile must keep behaving the same (`getSoundVersion()` returns `WM_VARIANT` in them).
+
+Shipped versions (sound versions 1.0 to 1.4; never change their name, plugin code, bundle ID, parameter IDs,
+patch format, saved-state type or sound):
 - **Wind Morph** (`WM_VARIANT 0`): `Wind Morph`, plugin code `Wmp1`, bundle ID `com.windmorph.plugin`, state type `WindMorph`.
 - **Wind Morph 2** (`WM_VARIANT 1`): `Wind Morph 2`, `Wmp2`, `com.windmorph.plugin2`, state type `WindMorph2`.
   Adds instrument on/off, reference recordings and the realism upgrades. Its extras are behind
@@ -28,16 +50,9 @@ format, saved-state type or sound):
   output, blended by the morph, with each note brought back to its Wind Morph 4 loudness. Behind
   `PerformanceParams::measured`; off, and for instruments without one, the output is bit-identical to
   Wind Morph 4 (tested). No new parameters.
+- **Wind Morph 1.5.0** (`WM_VARIANT 5`, the `WindMorph` target): the original plugin's IDs, updating in place,
+  with the Sound menu. Sound 1.5 adds measured Eastern instruments (dizi, bansuri, duduk, ney, shakuhachi:
+  `Radiation::even`/`breathDb` plus a filter, `since = 5` in `findRadiation`), fitted with
+  `tools/measure/fit_east.py` to Freesound recordings. Older sounds and other instruments are bit-identical.
 
-The next change is **Wind Morph 6** (`WM_VARIANT 5`, `Wmp6`, `com.windmorph.plugin6`, state type `WindMorph6`).
-
-To add variant N:
-- Give it its own product name ("Wind Morph N"), plugin code (`WmpN`), bundle ID
-  (`com.windmorph.pluginN`), and saved-state type so hosts treat it as a separate plugin.
-- Select it with `WM_VARIANT` in `Source/PluginConfig.h` and add a `wm_add_plugin(...)` line in
-  `CMakeLists.txt`, building on the previous variant and gating new code with `#if WM_VARIANT >= N` (or a
-  runtime flag) so older variants stay unchanged.
-- Keep `.wmpatch` files loadable by newer variants.
-- Test only the newest variant locally (`WindMorphNRenderTest`, `WindMorphNHostCheck`). CI
-  (`.github/workflows/wind-morph.yml` at the repository root) ships only the newest, Windows only; update the three `env:` lines.
-- Add a section for the new version in `README.md`.
+The next sound change is **Wind Morph 1.6.0** (sound 1.6), in the same plugin.

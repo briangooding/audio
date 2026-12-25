@@ -310,7 +310,8 @@ const Radiation* findRadiation (const std::string& name, int soundVersion)
     // filter that best turns the model's harmonics into the real ones. The
     // comment is the mean timbre distance before and after (lower is closer).
     // Flute, Clarinet, Piccolo and Recorder: the filter didn't help or there
-    // were no recordings. Eastern instruments: no recordings could be fetched yet.
+    // were no recordings. Xiao, Hulusi, Bawu, Sheng, Suona, Shehnai and
+    // Hichiriki: no clean recordings of held notes could be found.
     const auto make = [] (float hpHz, float hpQ, float f1, float g1, float q1, float f2, float g2, float q2,
                           float f3, float g3, float q3, float lpHz, float lpQ)
     {
@@ -320,7 +321,7 @@ const Radiation* findRadiation (const std::string& name, int soundVersion)
         r.lpHz = lpHz; r.lpQ = lpQ;
         return r;
     };
-    struct Entry { const char* name; Radiation r; float trimLow; std::array<float, 8> trimDb; int since = 4; };
+    struct Entry { const char* name; Radiation r; float trimLow; std::array<float, 8> trimDb; int since = 4; float even = 0.0f, breathDb = -200.0f; };
     // Then the loudness trim: the first note it was measured at and the dB every 6 semitones up.
     //                                  high-pass    peak 1                 peak 2                 peak 3                 low-pass
     static const std::vector<Entry> table {
@@ -330,6 +331,13 @@ const Radiation* findRadiation (const std::string& name, int soundVersion)
         { "French Horn", make ( 156, 0.50f,  203, -18.0f, 0.71f, 1658,  -3.0f, 1.53f, 3323,  -4.2f, 1.42f, 11652, 1.20f), 35, { 2.3f, 0.4f, -1.1f, -1.9f, -1.1f, 0.1f, 0.2f, 0.0f } },   // 27.4 -> 11.5
         { "Trumpet",     make (  62, 0.50f,  300, -18.0f, 0.42f, 1200,  14.1f, 0.43f, 4356,  18.0f, 0.40f, 11797, 1.20f), 52, { -2.2f, -5.0f, -6.1f, -5.9f, -2.9f, -0.3f, -0.3f, -0.3f } },   // 27.3 -> 8.8
         { "Trombone",    make (  75, 0.50f,  236, -18.0f, 0.50f, 1903,  13.9f, 0.40f, 6719,  10.2f, 0.40f, 13136, 1.20f), 40, { 0.1f, 0.4f, -1.1f, -3.5f, -4.2f, -3.4f, -1.4f, -1.2f } },   // 46.2 -> 14.6
+        // Sound 1.5: the Eastern instruments, fitted to the held notes of Freesound recordings (CC0 / CC BY,
+        // see tools/measure/README.md), with even harmonics and breath (last two numbers) fitted first.
+        { "Dizi",        make (  64, 0.50f,  150,   -4.3f, 0.57f, 1300,   11.4f, 0.61f, 2988,   -8.8f, 0.79f, 14888, 0.50f), 67, { 0.8f, 1.8f, 2.9f, 4.5f, 0.0f, 0.0f, 0.0f, 0.0f }, 5, 0.10f, -28.0f },   // 19.0 -> 13.7
+        { "Bansuri",     make (  40, 1.03f,  386,   -3.2f, 0.89f, 2467,   -8.7f, 0.85f, 5441,  -11.5f, 0.45f,  8822, 0.50f), 57, { 0.3f, 0.3f, 0.4f, 0.2f, 0.0f, -0.1f, -0.1f, -0.1f }, 5, 0.20f, -200.0f },   // 17.8 -> 12.9
+        { "Duduk",       make (  20, 0.50f,  500,    0.0f, 1.00f, 1500,    0.0f, 1.00f, 4000,    0.0f, 1.00f, 20000, 0.70f), 54, { -1.1f, -1.2f, -0.8f, -0.6f, -0.6f, -0.6f, -0.6f, -0.6f }, 5, 0.80f, -28.0f },   // 26.7 -> 11.1
+        { "Ney",         make (  44, 0.50f,  150,   -6.7f, 0.44f,  877,   -3.2f, 0.89f, 2311,  -17.2f, 0.44f,  8619, 0.55f), 55, { 0.1f, 0.3f, 0.1f, -0.1f, -0.2f, -0.3f, -0.4f, -0.4f }, 5, 0.60f, -28.0f },   // 13.3 -> 7.3
+        { "Shakuhachi",  make (  40, 0.59f,  514,    4.9f, 0.40f, 1362,   10.8f, 0.65f, 5650,  -18.0f, 0.63f,  4675, 0.50f), 62, { -0.8f, -0.2f, 0.4f, 0.1f, 0.0f, 0.0f, 0.0f, 0.0f }, 5, 0.20f, -200.0f },   // 20.3 -> 11.8
     };
     static const std::vector<Radiation> radiations = []
     {
@@ -339,6 +347,8 @@ const Radiation* findRadiation (const std::string& name, int soundVersion)
             auto r = e.r;
             r.trimLow = e.trimLow;
             r.trimDb = e.trimDb;
+            r.even = e.even;
+            r.breathDb = e.breathDb;
             v.push_back (r);
         }
         return v;

@@ -130,6 +130,13 @@ struct Radiation
     // (dB, added back), so every note keeps exactly its Wind Morph 4 loudness.
     float trimLow = 60.0f;
     std::array<float, 8> trimDb {};
+
+    // Sound 1.5, for the Eastern instruments: even harmonics added the way an
+    // off-centre jet or a reed's lopsided opening makes them (0 = none), and
+    // breath noise heard with the tone, in dB below it (under -100 = none).
+    // Both are left out entirely when unset, so the sound is exactly 1.4's.
+    float even = 0.0f;
+    float breathDb = -200.0f;
 };
 
 //==============================================================================
@@ -447,6 +454,8 @@ private:
     std::array<const Radiation*, 2> radNow {};
     std::array<float, 2> radGain { 1.0f, 1.0f }, radGainTarget { 1.0f, 1.0f };
     float radPitch = -1000.0f;
+    std::array<float, 2> evenEnv {}, evenX {}, evenY {}, radBreath {};
+    uint32_t radSeed = 0x9e3779b9u;   // its own noise, so the model's noise sequence never changes
     void updateRadiation (const ControlFrame&) noexcept;
     bool graceDue = false, slurDue = false, tuneSnap = true;
     float graceChance = 1.0f, graceLeft = 0.0f, graceSemis = 0.0f, ornament = 0.0f, slurOffset = 0.0f, slurFast = 0.0f, slurSlow = 0.0f, slurFrom = 0.0f;

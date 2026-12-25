@@ -1,7 +1,8 @@
 import sys, os, tempfile, subprocess, numpy as np
 H = os.path.dirname(os.path.abspath(__file__))
-R = {"Oboe":(58,93),"Bassoon":(34,76),"Alto Sax":(49,80),"French Horn":(35,77),"Trumpet":(52,82),"Trombone":(40,77)}
-for inst,(lo,hi) in R.items():
+R = {"Oboe":(58,93),"Bassoon":(34,76),"Alto Sax":(49,80),"French Horn":(35,77),"Trumpet":(52,82),"Trombone":(40,77),
+     "Dizi":(67,93),"Bansuri":(57,86),"Duduk":(54,71),"Ney":(55,86),"Shakuhachi":(62,86)}
+for inst,(lo,hi) in ((k, R[k]) for k in (sys.argv[1:] or R)):
     notes = list(range(lo+1, hi+1, 3))
     out = []
     for env in (None, "1"):

@@ -1017,6 +1017,187 @@ namespace
     }
 #endif
 
+#if WM_VARIANT >= 5
+    /** Odd harmonics' energy over even harmonics', dB (Goertzel on harmonics 1..12). */
+    double oddOverEven (const std::vector<float>& x, int start, int len, double sr, double hz)
+    {
+        double odd = 0.0, even = 1.0e-20;
+        for (int k = 1; k <= 12 && k * hz < sr * 0.45; ++k)
+        {
+            const double w = 2.0 * juce::MathConstants<double>::pi * k * hz / sr, c = 2.0 * std::cos (w);
+            double s1 = 0.0, s2 = 0.0;
+            for (int i = 0; i < len; ++i)
+            {
+                const double win = 0.5 - 0.5 * std::cos (2.0 * juce::MathConstants<double>::pi * i / (len - 1));
+                const double s0 = x[(size_t) (start + i)] * win + c * s1 - s2;
+                s2 = s1; s1 = s0;
+            }
+            (k % 2 == 1 ? odd : even) += s1 * s1 + s2 * s2 - c * s1 * s2;
+        }
+        return 10.0 * std::log10 (odd / even);
+    }
+
+    std::vector<float> renderSound (const char* name, int note, int sound, double seconds, float vel = 0.9f)
+    {
+        const auto& def = wm::instrumentLibrary()[(size_t) wm::findInstrument (name)];
+        auto perf = perfFor (3);
+        perf.measured = sound >= 4;
+        auto p = def.params;
+        p.vibDepth = 0.0f;
+        p.scoop = 0.0f;
+        wm::WindEngine e;
+        e.prepare (48000.0);
+        setUp (e, def, def, perf, &p, &p);
+        e.setRadiations (wm::findRadiation (name, sound), wm::findRadiation (name, sound));
+        e.reset();
+        e.noteOn (note, vel);
+        std::vector<float> out ((size_t) (48000.0 * seconds));
+        for (size_t i = 0; i < out.size(); i += 256)
+            e.render (out.data() + i, (int) juce::jmin<size_t> (256, out.size() - i));
+        return out;
+    }
+
+    void testVersion15()
+    {
+        std::cout << "Wind Morph 1.5: one plugin, every project keeps its sound" << std::endl;
+        const double sr = 48000.0;
+
+        // Sound versions: new instances get the newest; a project keeps its own.
+        {
+            WindMorphProcessor fresh;
+            check (fresh.getSoundVersion() == PluginConfig::latestSound, "a new instance plays the newest sound ("
+                                                                           + juce::String (PluginConfig::soundNames[PluginConfig::latestSound]) + ")");
+            fresh.setSoundVersion (2);
+            juce::MemoryBlock state;
+            fresh.getStateInformation (state);
+            WindMorphProcessor reopened;
+            reopened.setStateInformation (state.getData(), (int) state.getSize());
+            check (reopened.getSoundVersion() == 2, "a project saved on sound 1.2 reopens on 1.2");
+
+            // States from before 1.5.0 carry no sound version: their type says which plugin made them.
+            const auto oldState = [&] (const char* type)
+            {
+                juce::MemoryBlock mb;
+                fresh.getStateInformation (mb);
+                auto xml = juce::AudioProcessor::getXmlFromBinary (mb.getData(), (int) mb.getSize());
+                auto tree = juce::ValueTree::fromXml (*xml);
+                juce::ValueTree typed (type);
+                typed.copyPropertiesAndChildrenFrom (tree, nullptr);
+                typed.removeProperty ("soundVersion", nullptr);
+                for (const char* id : { "range", "tradition", "a_on" })   // settings the old ones didn't have
+                    typed.removeChild (typed.getChildWithProperty ("id", id), nullptr);
+                juce::MemoryBlock out;
+                juce::AudioProcessor::copyXmlToBinary (*typed.createXml(), out);
+                WindMorphProcessor p;
+                p.setStateInformation (out.getData(), (int) out.getSize());
+                return p.getSoundVersion();
+            };
+            check (oldState ("WindMorph") == 0, "a project from the original Wind Morph opens on sound 1.0");
+            check (oldState ("WindMorph2") == 1 && oldState ("WindMorph3") == 2 && oldState ("WindMorph4") == 3 && oldState ("WindMorph5") == 4,
+                   "states from Wind Morph 2 to 5 open on sound 1.1 to 1.4");
+            check (oldState ("SomethingElse") == PluginConfig::latestSound, "another plugin's state is ignored");
+        }
+
+        // Sound 1.0 to 1.2 have no ranges: an old project's out-of-range notes keep playing.
+        {
+            WindMorphProcessor proc;
+            proc.setRateAndBufferSizeDetails (sr, 256);
+            proc.prepareToPlay (sr, 256);
+            proc.apvts.getParameter ("reverbMix")->setValueNotifyingHost (0.0f);
+            proc.loadInstrument (0, wm::findInstrument ("Bassoon"));
+            proc.loadInstrument (1, wm::findInstrument ("Bassoon"));
+            const auto level = [&]
+            {
+                play (proc, sr, {}, 0.5);
+                return play (proc, sr, { { 0.0, 0.8, 84, 0.8 } }, 1.0).getRMSLevel (0, (int) (sr * 0.3), (int) (sr * 0.15));
+            };
+            check (level() < 1.0e-4f, "on the newest sound a bassoon doesn't play C6");
+            proc.setSoundVersion (2);
+            check (level() > 0.01f && ! proc.isRangeLimited(), "on sound 1.2 it does, as it did in Wind Morph 3");
+            proc.setSoundVersion (0);
+            check (proc.isSlotOn (0) && proc.isSlotOn (1), "on sound 1.0 both instruments always play (no on/off yet)");
+        }
+
+        // Sound 1.5: the Eastern instruments measured from recordings.
+        const char* measured[] { "Dizi", "Bansuri", "Duduk", "Ney", "Shakuhachi" };
+        bool all = true;
+        for (auto* n : measured)
+            all = all && wm::findRadiation (n, 5) != nullptr && wm::findRadiation (n, 4) == nullptr;
+        check (all, "dizi, bansuri, duduk, ney and shakuhachi are measured from sound 1.5, not before");
+        check (wm::findRadiation ("Xiao", 5) == nullptr && wm::findRadiation ("Sheng", 5) == nullptr && wm::findRadiation ("Flute", 5) == nullptr,
+               "instruments without recordings are left as they were");
+        check (renderSound ("Xiao", 67, 5, 0.8) == renderSound ("Xiao", 67, 4, 0.8), "and sound bit-identical to 1.4");
+        check (renderSound ("Trumpet", 62, 5, 0.8) == renderSound ("Trumpet", 62, 4, 0.8), "the western measured instruments are unchanged in 1.5");
+
+        // Even harmonics, as the recordings have them (the model's were 30 to 50 dB down).
+        for (auto [name, note] : std::vector<std::pair<const char*, int>> { { "Duduk", 62 }, { "Ney", 69 }, { "Bansuri", 69 } })
+        {
+            const auto a = renderSound (name, note, 4, 1.8), b = renderSound (name, note, 5, 1.8);
+            const double oa = oddOverEven (a, (int) (sr * 1.3), (int) (sr * 0.3), sr, midiHz (note));
+            const double ob = oddOverEven (b, (int) (sr * 1.3), (int) (sr * 0.3), sr, midiHz (note));
+            check (ob < oa - 6.0, juce::String (name) + " " + juce::MidiMessage::getMidiNoteName (note, true, true, 4)
+                                      + " has real even harmonics (odd over even " + juce::String (juce::roundToInt (oa)) + " -> " + juce::String (juce::roundToInt (ob)) + " dB)");
+        }
+
+        // In tune, and every note as loud as before, across each traditional range.
+        int notes = 0, bad = 0;
+        juce::String detail;
+        for (auto* name : measured)
+        {
+            wm::NoteRange r;
+            wm::traditionalRange (name, r);
+            for (int n = r.low + 1; n <= r.high; n += 3)
+            {
+                const auto x = renderSound (name, n, 5, 1.8, 0.8f), before = renderSound (name, n, 4, 1.8, 0.8f);
+                const double rms = rmsOf (x, (int) (sr * 1.5), (int) (sr * 0.25));
+                const double change = 20.0 * std::log10 ((rms + 1e-9) / (rmsOf (before, (int) (sr * 1.5), (int) (sr * 0.25)) + 1e-9));
+                const double cents = 1200.0 * std::log2 (detectPitch (x, (int) (sr * 1.5), sr, midiHz (n)) / midiHz (n));
+                ++notes;
+                if (rms < 0.03 || std::abs (change) > 3.5 || std::abs (cents) > 12.0)
+                {
+                    ++bad;
+                    detail << " " << name << " " << juce::MidiMessage::getMidiNoteName (n, true, true, 4) << "="
+                           << juce::String (cents, 0) << "c/" << juce::String (change, 1) << "dB";
+                }
+            }
+        }
+        if (bad > 0)
+            std::cout << "        off:" << detail << std::endl;
+        check (bad * 100 <= notes * 2, "at least 98% of " + juce::String (notes) + " measured Eastern notes in tune and within 3.5 dB of before ("
+                                           + juce::String (bad) + " off)");
+
+        // Morphing from one measured instrument to another stays smooth.
+        {
+            const auto& a = wm::instrumentLibrary()[(size_t) wm::findInstrument ("Duduk")];
+            const auto& b = wm::instrumentLibrary()[(size_t) wm::findInstrument ("Ney")];
+            auto perf = perfFor (3);
+            perf.measured = true;
+            wm::WindEngine e;
+            e.prepare (sr);
+            setUp (e, a, b, perf);
+            e.setRadiations (wm::findRadiation ("Duduk", 5), wm::findRadiation ("Ney", 5));
+            e.reset();
+            e.setMorph (0.0f);
+            e.noteOn (62, 0.85f);
+            std::vector<float> out ((size_t) (sr * 5.0));
+            for (size_t i = 0; i < out.size(); i += 256)
+            {
+                e.setMorph ((float) juce::jlimit (0.0, 1.0, ((double) i / sr - 1.0) / 3.0));
+                e.render (out.data() + i, (int) juce::jmin<size_t> (256, out.size() - i));
+            }
+            double worst = 0.0, lo = 1.0;
+            const int step = (int) (sr * 0.04);
+            for (int i = (int) (sr * 0.8); i + 2 * step < (int) out.size(); i += step)
+            {
+                const double r1 = rmsOf (out, i, step), r2 = rmsOf (out, i + step, step);
+                lo = juce::jmin (lo, r2);
+                worst = juce::jmax (worst, std::abs (20.0 * std::log10 ((r2 + 1e-9) / (r1 + 1e-9))));
+            }
+            check (worst < 3.0 && lo > 0.03, "Duduk to Ney morphs smoothly with both measured (worst step " + juce::String (worst, 2) + " dB)");
+        }
+    }
+#endif
+
     void testEditor (const juce::File& outDir)
     {
         std::cout << "Editor" << std::endl;
@@ -1076,6 +1257,9 @@ int main (int argc, char* argv[])
 #endif
 #if WM_VARIANT >= 4
     testVersion5();
+#endif
+#if WM_VARIANT >= 5
+    testVersion15();
 #endif
     testEditor (outDir);
 
