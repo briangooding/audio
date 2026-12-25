@@ -491,6 +491,7 @@ private:
         bool sliding = false;                                    // on the shaped (meend) curve
         float scoopScale = 1.0f, bloom = 0.0f, vibFade = 0.0f;                      // yuri's own clock: runs faster when blown harder
         float wander = 0.0f, lastPitch = 60.0f, gap = 10.0f;
+        std::array<float, 2> powerIn {}, powerOut {};            // keeps a voiced body from getting much louder than the model
         float flowSlow = 0.0f, burst = 0.0f;                     // how suddenly the breath arrived
         float mapX = 0.37f, mapSmooth = 0.5f, lastHigh = 0.0f;   // the overdriven membrane's irregular rattle
         float steady = 0.0f, heldFor = 0.0f;                     // for blending recordings

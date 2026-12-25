@@ -43,6 +43,7 @@ namespace
     // Output levels of the three waveguides differ a lot; these bring a typical
     // note of each to about the same loudness (measured by the render test).
     constexpr float jetNorm = 0.21f, reedNorm = 0.75f, lipNorm = 1.1f;
+    constexpr float holeLevel = 0.045f;      // sound 1.6's air at a moving finger
     constexpr float membraneLevel = 0.80f;   // sound 1.6's dimo, set (tools/measure/voicing.py) so a full note keeps sound 1.5's measured balance
 
     // Wind Morph 3: scale degrees of a tradition.
@@ -798,8 +799,8 @@ void WindVoice::livingBlock (const ControlFrame& c, float veilTarget, float slur
         live.slideStart = currentPitch;
         live.sliding = east.meend > 0.0f && interval > 0.05f;
         live.slideTime = 0.0f;
-        live.slideLength = 0.0022f * std::max (5.0f, c.perf.glideMs * (1.0f + 3.0f * east.meend) * live.slideScale);
-        live.slideCurve = 1.25f + 0.07f * interval;
+        live.slideLength = 0.0025f * std::max (5.0f, c.perf.glideMs * (1.0f + 3.0f * east.meend) * live.slideScale);
+        live.slideCurve = 1.25f + 0.04f * interval;
 
         // A finger crossing between open and half-holed: the hole hisses and leaks on the way.
         const float crossing = std::abs (veilTarget - halfSmooth);
@@ -932,7 +933,7 @@ void WindVoice::render (float* out, int numSamples, const ControlFrame& c,
             live.slideTime += blockSeconds;
             const float at = clamp01 (live.slideTime / live.slideLength);
             const float left = 1.0f - std::pow (at, live.slideCurve);
-            currentPitch = targetPitch + (live.slideStart - targetPitch) * left * left;
+            currentPitch = targetPitch + (live.slideStart - targetPitch) * left * left * left;
             live.sliding = at < 1.0f;
         }
         else
@@ -1238,7 +1239,8 @@ void WindVoice::render (float* out, int numSamples, const ControlFrame& c,
             y = formEast2.process (formEast1.process (y));
 
         // Air heard directly, mostly from jets.
-        y += airAmt * 0.09f * (envelope * pressure + 0.6f * chiffEnv * chiffAmt) * airBP.process (n) * airPulse;
+        const float air = airBP.process (n);
+        y += airAmt * 0.09f * (envelope * pressure + 0.6f * chiffEnv * chiffAmt) * air * airPulse;
 
         y = outDC.process (outLP.process (y));
 
@@ -1275,6 +1277,15 @@ void WindVoice::render (float* out, int numSamples, const ControlFrame& c,
                         yk = f.process (yk);
                     radGain[k] += (radGainTarget[k] - radGain[k]) * 0.002f;
                     yk *= radGain[k];
+                    if (live.on && radNow[k]->voiced)
+                    {
+                        // At most 3 dB louder than the model, whatever the knobs make it play.
+                        live.powerIn[k]  += (y * y - live.powerIn[k]) * 0.0005f;
+                        live.powerOut[k] += (yk * yk - live.powerOut[k]) * 0.0005f;
+                        const float allowed = 2.0f * live.powerIn[k] + 1.0e-7f;
+                        if (live.powerOut[k] > allowed)
+                            yk *= std::sqrt (allowed / live.powerOut[k]);
+                    }
                 }
                 s += c.slotWeight[k] * yk;
             }
@@ -1282,9 +1293,10 @@ void WindVoice::render (float* out, int numSamples, const ControlFrame& c,
         }
 
         // The dizi's membrane sits over its own hole, so it reaches the air
-        // directly, not through the bore's end.
+        // directly, not through the bore's end. So does the hiss of a hole
+        // that a finger is halfway across.
         if (live.on)
-            y += membrane;
+            y += membrane + holeLevel * live.swell * envelope * pressure * air;
 
         // The recordings follow the same breath, level and release as the model.
         float yr = 0.0f;

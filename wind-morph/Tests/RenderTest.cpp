@@ -1306,14 +1306,14 @@ namespace
                 const auto* t = wm::findTradition (def.name);
                 if (t == nullptr || ! wm::traditionalRange (def.name, r))
                     continue;
-                for (int n = r.low; n <= r.high; n += 2)
+                for (int n = r.low; n <= r.high; ++n)
                 {
                     const auto hold = [n] (double time, wm::WindEngine& e) { if (now (time, 0.0)) e.noteOn (n, 0.8f); };
                     const auto x = playSound (def.name, def.name, 6, 1.6, hold, {}, steady), y = playSound (def.name, def.name, 5, 1.6, hold, {}, steady);
                     const double cents = centsOff (x, 1.3, n);
                     const double level = 20.0 * std::log10 (rmsOf (x, (int) (sr * 1.3), 9600) / rmsOf (y, (int) (sr * 1.3), 9600));
                     const bool isOpen = ((t->openNotes >> ((n - t->tonic + 120) % 12)) & 1) != 0;
-                    const bool good = std::abs (cents) < 12.0 && std::abs (level) < 3.5;
+                    const bool good = std::abs (cents) < 12.0 && std::abs (level) < 3.5;   // every note: one odd note is easily missed
                     (isOpen ? open : half) += 1;
                     if (good) { auto& w = isOpen ? worstOpen : worstHalf; w = juce::jmax (w, std::abs (cents)); }
                     else

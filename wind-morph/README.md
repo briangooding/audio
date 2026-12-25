@@ -450,7 +450,8 @@ notes to fit. Sound 1.6 gives them the same kind of filter as the measured
 instruments, but *set by hand from how each is built*, so their cards say
 "voiced" where the others say "measured". No claim is made about how close they are to the
 real thing. What is checked: tuning, and each note within 3.5 dB of its 1.5
-loudness.
+loudness. With unusual knob settings a voiced body is held to 3 dB above the bare
+model, so it can't jump out of the mix.
 
 | Instrument | Brightness, sound 1.5 | Sound 1.6 | Set from |
 | --- | --- | --- | --- |
@@ -475,7 +476,7 @@ re-pitched recording doesn't smear a meend or enbai. It is off by default, and o
 in every older project and patch.
 
 **Tuning.** Blowing harder pulls the pitch by at most 9 cents, more on
-half-holed notes; the hulusi, bawu and sheng stay within about 0.3 cents. The
+half-holed notes; the hulusi, bawu and sheng stay within about 0.4 cents. The
 automatic intonation now steps back during a slide, so it neither fights it nor
 overshoots its end, and *Traditional* intervals are kept.
 
