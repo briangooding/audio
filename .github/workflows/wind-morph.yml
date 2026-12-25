@@ -51,6 +51,7 @@ jobs:
           cp -R "$out"/VST3/*.vst3 stage/
           cp "$out"/Standalone/*.exe stage/
           cp demos/*.wav stage/Demos/
+          cp -R reference-samples "stage/Reference Samples"
           ls -R stage
 
       # The artifact is the zip itself, so the download has the plugin straight inside.

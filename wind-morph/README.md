@@ -160,6 +160,10 @@ next to the model, as a reference or as part of the sound:
   a note in its name has its pitch measured. Files with a note name are also
   checked against the audio, so a slightly out-of-tune recording still plays in
   tune.
+- **Ready-made samples** come with the download in *Reference Samples*, and are in
+  [`reference-samples/`](reference-samples/): held notes for the dizi, xiao, shakuhachi, bansuri,
+  duduk, ney, hulusi and bawu. Copy the instrument folders into
+  `Documents/Wind Morph Samples`, then press *Samples...* and reload.
 - Choosing an instrument loads its folder. *Samples...* picks a different folder,
   reloads after you add files, or opens the folder.
 - *Reference* switches the recordings on or off for that instrument; *Ref Mix*
@@ -448,8 +452,8 @@ attack throws a burst of loose air that settles into step with the tone.
 hulusi, bawu and sheng still have no clean, freely licensed recordings of held
 notes to fit. Sound 1.6 gives them the same kind of filter as the measured
 instruments, but *set by hand from how each is built*, so their cards say
-"voiced" where the others say "measured". No claim is made about how close they are to the
-real thing. What is checked: tuning, and each note within 3.5 dB of its 1.5
+"voiced" where the others say "measured". They are not fitted to
+recordings. What is checked: tuning, and each note within 3.5 dB of its 1.5
 loudness. With unusual knob settings a voiced body is held to 3 dB above the bare
 model, so it can't jump out of the mix.
 
@@ -464,6 +468,20 @@ model, so it can't jump out of the mix.
 | Xiao | 1.0 to 1.7 | 1.0 to 1.9 | long narrow bore: full low body, soft top |
 
 (Brightness is the harmonics' center of gravity, in harmonics, across the range.)
+
+After the release, five of them were compared with recordings that were *not* used
+to set them. All five are closer to the real instrument than sound 1.5 (timbre
+distance, lower is closer). For scale, the dizi, which was fitted to recordings, scores 14.9 on
+sound 1.5 and 15.9 on 1.6 over 12 notes:
+
+| Instrument | Sound 1.5 | Sound 1.6 | Notes compared | Recording |
+| --- | --- | --- | --- | --- |
+| Xiao | 16.2 | 11.9 | 8 | solo |
+| Hulusi | 32.6 | 21.3 | 5 | solo |
+| Bawu | 27.4 | 14.7 | 1 | solo |
+| Hichiriki | 43.0 | 22.3 | 3 | outdoors, with a shō: rough guide only |
+| Shehnai | 39.8 | 27.1 | 1 | temple, with tabla: rough guide only |
+
 The dizi, bansuri, duduk, ney and shakuhachi keep the filters fitted to
 recordings in 1.5. On those, held notes stay close to 1.5, except on the dizi,
 where moving the membrane changes the balance a little.

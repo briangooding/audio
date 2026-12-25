@@ -19,6 +19,8 @@ N/A: offline tools, nothing is published.
   into the real-time filter chain, `trim.py` measures the loudness trim. `levels.py` checks loudness per note.
 - `voicing.py`: sound 1.5 against 1.6 note by note (brightness, odd/even, noise, loudness, tuning), for the
   instruments voiced by hand and to check the measured ones stay put. Needs only the renderer, no recordings.
+- `make_reference.py`: cuts the plugin's `reference-samples/` out of openly licensed recordings, with their credits.
+  Needs a Freesound API key. Never add Pianobook samples: its license forbids sharing or re-synthesizing them.
 - `fit_east.py`: the Eastern instruments in one go: even harmonics and breath (grid search), then the filter,
   each judged on notes it wasn't fitted to; the filter is dropped where it doesn't help.
 ## How to use
