@@ -5,6 +5,8 @@ updates in place** without breaking projects that already use it. It keeps the o
 `Wind Morph`, plugin code `Wmp1`, bundle ID `com.windmorph.plugin` and state type `WindMorph`: never change them.
 
 - The version is `project(WindMorph VERSION ...)` in `CMakeLists.txt`.
+- The download (`WindMorph-<version>-Windows`) and the standalone `.exe` in it carry that version; CI reads
+  it from `CMakeLists.txt`. The `.vst3` file name never changes, so a new build replaces the installed one.
 - **Minor** (1.6.0, ...): any change to the sound. Add a new **sound version** (`soundNames` in
   `Source/PluginConfig.h`; bump `WM_VARIANT` only if code must be compiled out of the old builds, normally
   not) and gate the new behavior with `getSoundVersion() >= N` (processor) or a runtime flag/table entry

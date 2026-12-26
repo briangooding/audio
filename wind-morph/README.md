@@ -648,11 +648,14 @@ with one of those.
 Every push that changes this folder builds Wind Morph for Windows
 (`.github/workflows/wind-morph.yml` at the repository root; it can also be run
 by hand from the **Actions** tab). Open the latest **Wind Morph** run under the
-**Actions** tab and download `WindMorph-Windows`. It contains `Wind Morph.vst3`, the standalone
-`Wind Morph.exe`, and a `Demos` folder with recordings of the instruments and
+**Actions** tab and download `WindMorph-<version>-Windows` (for example
+`WindMorph-1.6.0-Windows`). It contains `Wind Morph.vst3`, the standalone
+`Wind Morph <version>.exe`, and a `Demos` folder with recordings of the instruments and
 morphs made by the test run. Copy the `.vst3` to:
 
 `C:\Program Files\Common Files\VST3`, replacing any older `Wind Morph.vst3`
-(projects keep their sound), then rescan plugins in your DAW. The
+(projects keep their sound), then rescan plugins in your DAW. The `.vst3`
+has no version in its name on purpose, so a new build replaces the old one
+instead of installing beside it. The
 build isn't signed with a developer certificate, so Windows may ask before
 running the standalone app the first time.
