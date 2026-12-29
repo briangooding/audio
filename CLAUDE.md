@@ -42,13 +42,11 @@ a generated file), give the user a direct link to it in the reply. Don't just sa
 - **Pages / published sites:** the live URL, once the deploy has finished.
 - **Files in the repo:** a link to the file on GitHub (`.../blob/main/<path>`), or the raw link for a download.
 
-## Known gap
+## Workflows
 
-Each folder's `.github/workflows` files (Pages, plugin builds) do not run from a subfolder. GitHub only runs
-workflows from the repo's root `.github/workflows`. Wind Morph's Windows build is there
-(`.github/workflows/wind-morph.yml`, filtered to `wind-morph/**`), and so is Infinite Bow's
-(`.github/workflows/infinite-bow.yml`). `photo-to-frequency/.github/workflows/build.yml` still doesn't run
-from this repo; give it a root workflow the same way.
+GitHub only runs workflows from the repo's root `.github/workflows`, never from a project's subfolder.
+Each plugin has one there, filtered to its own folder: `wind-morph.yml`, `infinite-bow.yml` and
+`photo-freq.yml`.
 
 ## Repo blurb (all repos)
 

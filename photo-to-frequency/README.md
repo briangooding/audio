@@ -111,7 +111,7 @@ and adds:
 
 ## How to use
 
-Load the plugin in your DAW (see Getting the plugin under Deploy to download a build), then use the controls described below.
+Load the plugin in your DAW (see Getting the plugin under Deploy to download a build), then use the controls described below. For step-by-step operation of Photo Freq 3, see [SOP.md](SOP.md).
 
 ### Controls
 
@@ -196,9 +196,9 @@ those.
 
 ### Getting the plugin
 
-Every push builds the newest plugin, Photo Freq 3, for Windows: open the
-latest run under the repository's **Actions** tab and download
-`PhotoFreq3-Windows`. It contains `Photo Freq 3.vst3` and the standalone
+Every push that changes `photo-to-frequency/` builds the newest plugin, Photo
+Freq 3, for Windows: open the latest **Photo Freq** run under the repository's
+**Actions** tab and download `PhotoFreq3-Windows`. It contains `Photo Freq 3.vst3` and the standalone
 `Photo Freq 3.exe`. (The older plugins and the macOS/Linux versions can still
 be built from the sources, but aren't part of the download.) Copy the `.vst3`
 to:

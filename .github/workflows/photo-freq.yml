@@ -1,14 +1,16 @@
-name: Build
+name: Photo Freq
 
 on:
   push:
+    paths:
+      - "photo-to-frequency/**"
+      - ".github/workflows/photo-freq.yml"
   workflow_dispatch:
 
 permissions:
   contents: read
 
-# Only the newest plugin is built and shipped, for Windows only. When a new
-# version is added, change these three lines.
+# Only the newest plugin is built and shipped, for Windows only.
 env:
   PLUGIN_TARGET: PhotoFreq3
   PLUGIN_NAME: Photo Freq 3
@@ -21,6 +23,7 @@ jobs:
     defaults:
       run:
         shell: bash
+        working-directory: photo-to-frequency
 
     steps:
       - uses: actions/checkout@v4
@@ -51,5 +54,5 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ env.ARTIFACT_NAME }}
-          path: stage/
+          path: photo-to-frequency/stage/
           if-no-files-found: error

@@ -10,6 +10,6 @@ plugin" rule applies here.
 - A sound change is a new minor version with a new sound version saved in each project. A fix that never
   changes the sound is a patch version.
 - Only test the current plugin locally. No need to build or check the frozen ones.
-- CI builds, tests and ships only the current plugin, Windows only. `.github/workflows/build.yml` in this
-  folder does not run from a subfolder; it needs a workflow in the repository's root `.github/workflows`.
+- CI (`.github/workflows/photo-freq.yml` at the repository root) builds, tests and ships only the current
+  plugin, Windows only.
 - Document each minor version in its own section of `README.md`.
