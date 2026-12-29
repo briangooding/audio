@@ -17,7 +17,7 @@
   :root {
     --bg: #f3f7f6; --card: #ffffff; --text: #14201f; --muted: #5a6b69; --line: #d9e4e2;
     --accent: #0b7a75; --accent-ink: #ffffff; --accent2: #c2570c;
-    --ok: #17803d; --bad: #b42318; --warn: #b26b00;
+    --ok: #17803d; --bad: #b42318; --warn: #b26b00; --on-fill: #fff;
     --plot: #f8fbfa; --grid: #d3dedc;
     color-scheme: light;
   }
@@ -25,7 +25,7 @@
     :root:not([data-theme="light"]) {
       --bg: #0c1514; --card: #142120; --text: #e6f2f0; --muted: #9bb3b0; --line: #243836;
       --accent: #3fd0c9; --accent-ink: #062321; --accent2: #ffb061;
-      --ok: #4ade80; --bad: #ff8a80; --warn: #fbbf24;
+      --ok: #4ade80; --bad: #ff8a80; --warn: #fbbf24; --on-fill: #0c1514;
       --plot: #0d1a19; --grid: #223533;
       color-scheme: dark;
     }
@@ -33,7 +33,7 @@
   :root[data-theme="dark"] {
     --bg: #0c1514; --card: #142120; --text: #e6f2f0; --muted: #9bb3b0; --line: #243836;
     --accent: #3fd0c9; --accent-ink: #062321; --accent2: #ffb061;
-    --ok: #4ade80; --bad: #ff8a80; --warn: #fbbf24;
+    --ok: #4ade80; --bad: #ff8a80; --warn: #fbbf24; --on-fill: #0c1514;
     --plot: #0d1a19; --grid: #223533;
     color-scheme: dark;
   }
@@ -67,10 +67,10 @@
     background: var(--accent); color: var(--accent-ink); white-space: nowrap;
   }
   .btn.ghost { background: transparent; color: var(--text); border: 1px solid var(--line); }
-  .btn.on { background: var(--bad); color: #fff; }
+  .btn.on { background: var(--bad); color: var(--on-fill); }
   .btn:disabled { opacity: .5; cursor: default; }
   .btns { display: grid; gap: 8px; }
-  .btn.ghost[aria-pressed=true] { background: var(--accent2); border-color: var(--accent2); color: #fff; }
+  .btn.ghost[aria-pressed=true] { background: var(--accent2); border-color: var(--accent2); color: var(--on-fill); }
   .fzbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 8px; }
   .fzbar[hidden] { display: none; }
   .fzbar .lab { flex-basis: 100%; }
@@ -124,8 +124,11 @@
     border: 1px solid var(--line); background: var(--plot); border-radius: 12px; padding: 12px 0;
     font-weight: 650; font-variant-numeric: tabular-nums;
   }
-  .choice.correct { background: var(--ok); border-color: var(--ok); color: #fff; }
-  .choice.wrong { background: var(--bad); border-color: var(--bad); color: #fff; }
+  .choice.correct { background: var(--ok); border-color: var(--ok); color: var(--on-fill); }
+  .choice.wrong { background: var(--bad); border-color: var(--bad); color: var(--on-fill); }
+  .choice:disabled { opacity: .4; cursor: default; }
+  .check { display: flex; gap: 8px; align-items: center; margin-top: 8px; font-size: .9rem; }
+  .check input { width: 20px; height: 20px; accent-color: var(--accent); }
   .choice.flash { border-color: var(--accent); }
   .fb { min-height: 2.6em; margin: 0 0 6px; font-weight: 600; }
   .stats { color: var(--muted); font-size: .9rem; margin: 8px 0 0; }
@@ -237,14 +240,17 @@
   <section class="card" role="tabpanel" id="p-quiz" aria-labelledby="t-quiz" hidden>
     <div class="row" style="justify-content:space-between">
       <div class="seg" role="group" aria-label="Mode">
-        <button type="button" id="m-learn" aria-pressed="false">Learn</button>
-        <button type="button" id="m-test" aria-pressed="true">Test</button>
+        <button type="button" id="m-learn" aria-pressed="true">Learn</button>
+        <button type="button" id="m-test" aria-pressed="false">Test</button>
       </div>
       <div class="seg" role="group" aria-label="Difficulty">
         <button type="button" id="l-oct" aria-pressed="true">Octaves</button>
         <button type="button" id="l-third" aria-pressed="false">⅓ octaves</button>
       </div>
     </div>
+    <p class="hint">Why practice this: naming a pitch range helps you find what to turn down when something sounds boomy or harsh. Start in <b>Learn</b>, then switch to <b>Test</b>.</p>
+    <label class="check"><input type="checkbox" id="q-phones"> I’m using headphones</label>
+    <p class="hint" id="phones-hint">Phone speakers can barely play tones below 200 Hz, so Test skips 125 and 160 Hz until you tick this. Keep the volume low.</p>
     <p class="hint" id="quiz-help"></p>
     <div class="choices" id="choices" role="group" aria-label="Frequency choices (Hz)"></div>
     <p class="fb" id="fb" aria-live="polite"></p>
@@ -254,7 +260,7 @@
         <input type="range" class="vol" id="vol-quiz" min="0" max="100" value="35"></div>
     </div>
     <p class="stats" id="stats"></p>
-    <p class="hint">Start in <b>Learn</b>: tap each button, listen, and watch where it lands on the spectrum. Then switch to <b>Test</b>. Pure tones are used; the analyzer is hidden until you answer so it can’t give the answer away. Octave landmarks: 125 is a low hum, 1k is a telephone-ish “honk”, 4k is where ears are most sensitive.</p>
+    <p class="hint">In <b>Learn</b>, tap each button, listen, and watch where it lands on the spectrum. Pure tones are used; the analyzer is hidden until you answer so it can’t give the answer away. Octave landmarks: 125 is a low hum, 1k is a telephone-ish “honk”, 4k is where ears are most sensitive.</p>
   </section>
 
   <!-- LEVEL -->
@@ -300,7 +306,7 @@
     <p class="hint">Use it to learn what 40, 60 and 80 dB feel like, and to keep practice and listening levels comfortable. Around 85 dBA, damage builds up over a working day; each +3 dB halves the safe time.</p>
   </section>
 
-  <footer>Everything runs on your phone; no audio leaves the device.</footer>
+  <footer>Everything runs on your phone; no audio leaves the device. Version 1.0.1</footer>
 </main>
 
 <script>
@@ -575,7 +581,7 @@ function findPeak(src) {
 
 /* ---------- state shared with tabs ---------- */
 let activeTab = 'listen';
-const quiz = { mode: 'test', level: saved.level || 'oct', target: null, answered: true, prev: null };
+const quiz = { mode: saved.stats ? 'test' : 'learn', level: saved.level || 'oct', target: null, answered: true, prev: null };
 const isBlind = () => activeTab === 'quiz' && quiz.mode === 'test' && quiz.target && !quiz.answered;
 let frozen = false, frozenBins = null, frozenPeak = null, dotF = 0, dragging = false, latched = false;
 let cursorF = null, shown = 0, lastPeakT = -1e9, lastPeakDb = DBMIN;
@@ -879,7 +885,8 @@ renderLvControls();
 /* ---------- tabs ---------- */
 const tabs = [...document.querySelectorAll('[role=tab]')];
 function showTab(name, focus) {
-  if (name !== activeTab) { clearTimeout(playTimer); toneStop(); latched = false; setFzButton(); setToneButton(); }
+  if (name === activeTab) return;
+  clearTimeout(playTimer); toneStop(); latched = false; setFzButton(); setToneButton();
   activeTab = name;
   tabs.forEach((t) => {
     const on = t.dataset.tab === name;
@@ -947,6 +954,23 @@ function renderChoices() {
   g.className = 'choices ' + quiz.level;
   g.innerHTML = levelList().map((f) => `<button type="button" class="choice" data-f="${f}" aria-label="${f} hertz">${short(f)}</button>`).join('');
 }
+const playable = (f) => !!saved.phones || f >= 200;
+function updateChoices() {
+  document.querySelectorAll('.choice').forEach((b) => { b.disabled = quiz.mode === 'test' && !playable(+b.dataset.f); });
+  $('#phones-hint').hidden = !!saved.phones;
+}
+function clearMarks() {
+  document.querySelectorAll('.choice').forEach((b) => {
+    b.classList.remove('correct', 'wrong', 'flash');
+    b.textContent = short(+b.dataset.f);
+    b.setAttribute('aria-label', `${b.dataset.f} hertz`);
+  });
+}
+function mark(b, kind) {
+  b.classList.add(kind);
+  b.textContent = `${kind === 'correct' ? '✓' : '✗'} ${short(+b.dataset.f)}`;
+  b.setAttribute('aria-label', `${b.dataset.f} hertz, ${kind === 'correct' ? 'correct answer' : 'your answer, wrong'}`);
+}
 function renderStats() {
   const s = qs();
   $('#stats').textContent = quiz.mode === 'test'
@@ -962,21 +986,26 @@ function renderQuizMode() {
     ? 'Press “Play a tone”, then tap the frequency (Hz) you think it is.'
     : 'Tap a frequency to hear it. Watch it appear on the spectrum above.';
   $('#fb').textContent = test ? '' : 'Tap any button to hear that frequency.';
-  renderStats();
+  updateChoices(); renderStats();
 }
 function setQuizButton() {
   $('#q-play').textContent = !quiz.target || quiz.answered ? (quiz.target ? 'Next tone' : 'Play a tone') : 'Replay tone';
 }
 function resetQuizRound() {
   clearTimeout(playTimer);
+  if (activeTab === 'quiz') { toneStop(); latched = false; setFzButton(); }
+  if (quiz.target && !quiz.answered) {
+    const s = (saved.stats && saved.stats[quiz.targetLevel]) || null;
+    if (s) persist('stats', Object.assign({}, saved.stats, { [quiz.targetLevel]: Object.assign({}, s, { streak: 0 }) }));
+  }
   quiz.target = null; quiz.answered = true;
-  document.querySelectorAll('.choice').forEach((b) => b.classList.remove('correct', 'wrong', 'flash'));
+  clearMarks();
   renderQuizMode(); setQuizButton();
 }
 function newRound() {
-  const list = levelList().filter((f) => f !== quiz.prev);
-  quiz.target = list[(Math.random() * list.length) | 0]; quiz.prev = quiz.target; quiz.answered = false;
-  document.querySelectorAll('.choice').forEach((b) => b.classList.remove('correct', 'wrong'));
+  const list = levelList().filter((f) => f !== quiz.prev && playable(f));
+  quiz.target = list[(Math.random() * list.length) | 0]; quiz.prev = quiz.target; quiz.answered = false; quiz.targetLevel = quiz.level;
+  clearMarks();
   $('#fb').textContent = 'Which frequency was that?';
   playFor(quiz.target, 1500); setQuizButton();
 }
@@ -992,28 +1021,36 @@ $('#choices').addEventListener('click', (e) => {
     $('#fb').textContent = `${f} Hz · ${noteOf(f).name} · ${bandOf(f)}`;
     return;
   }
-  if (!quiz.target || quiz.answered) { $('#fb').textContent = 'Press “Play a tone” first.'; return; }
+  if (!quiz.target) { $('#fb').textContent = 'Press “Play a tone” first.'; return; }
+  if (quiz.answered) {
+    document.querySelectorAll('.choice').forEach((x) => x.classList.remove('flash')); b.classList.add('flash');
+    playFor(f, 1500);
+    return;
+  }
   quiz.answered = true;
   const s = qs(); s.n++;
   const ok = f === quiz.target;
   if (ok) { s.r++; s.streak++; s.best = Math.max(s.best, s.streak); } else s.streak = 0;
   saveQs(s);
-  document.querySelectorAll('.choice').forEach((x) => { if (+x.dataset.f === quiz.target) x.classList.add('correct'); });
-  if (!ok) b.classList.add('wrong');
+  document.querySelectorAll('.choice').forEach((x) => { if (+x.dataset.f === quiz.target) mark(x, 'correct'); });
+  if (!ok) mark(b, 'wrong');
   if (ok) $('#fb').textContent = `Correct: ${quiz.target} Hz (${bandOf(quiz.target)}).`;
   else {
     const oct = Math.log2(f / quiz.target), steps = Math.abs(oct) < 1 ? `${Math.round(Math.abs(oct) * 3)} step${Math.round(Math.abs(oct) * 3) === 1 ? '' : 's'} (⅓ oct)` : `${Math.abs(oct).toFixed(1)} octaves`;
     $('#fb').textContent = `It was ${quiz.target} Hz (${bandOf(quiz.target)}). You said ${f} Hz: ${steps} too ${oct > 0 ? 'high' : 'low'}.`;
   }
+  $('#fb').textContent += ' Tap any frequency to compare.';
   playFor(quiz.target, 1500);
   renderStats(); setQuizButton();
 });
-function setQuizMode(m) { quiz.mode = m; resetQuizRound(); }
-function setQuizLevel(l) { quiz.level = l; persist('level', l); renderChoices(); resetQuizRound(); }
+function setQuizMode(m) { if (m === quiz.mode) return; quiz.mode = m; resetQuizRound(); }
+function setQuizLevel(l) { if (l === quiz.level) return; quiz.level = l; persist('level', l); renderChoices(); resetQuizRound(); }
 $('#m-test').addEventListener('click', () => setQuizMode('test'));
 $('#m-learn').addEventListener('click', () => setQuizMode('learn'));
 $('#l-oct').addEventListener('click', () => setQuizLevel('oct'));
 $('#l-third').addEventListener('click', () => setQuizLevel('third'));
+$('#q-phones').checked = !!saved.phones;
+$('#q-phones').addEventListener('change', (e) => { persist('phones', e.target.checked); resetQuizRound(); });
 renderChoices(); resetQuizRound();
 
 // Release the mic if the page is left in the background for good.
