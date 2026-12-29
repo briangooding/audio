@@ -13,7 +13,7 @@ https://briangooding.github.io/audio/ear-trainer/ (microphone needs https).
 - **Quiz:** *Learn* mode plays a frequency per button; *Test* mode plays a hidden tone and you name it (octave or ⅓-octave levels). Spectrum is hidden until you answer. After answering, tap any frequency to compare it. Test skips 125 and 160 Hz until you tick **I’m using headphones**. Leaving a question unanswered ends the streak. Opens in Learn until you have a score. Score and streak are saved on the device.
 
 ## How to use
-Current version: 1.0.1.
+Current version: 1.0.1. Step-by-step practice, calibration and deploy instructions: [SOP.md](SOP.md).
 
 Open the Live link and allow the microphone. On iPhone, tap Share, then **Add to Home Screen**.
 
