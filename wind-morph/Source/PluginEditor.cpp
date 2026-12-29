@@ -235,19 +235,25 @@ void WindLookAndFeel::drawRotarySlider (juce::Graphics& g, int x, int y, int w, 
     g.setColour (s.isEnabled() ? t.accent : t.knobTrack);
     g.strokePath (value, juce::PathStrokeType (3.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
 
-    // Cap and pointer.
-    const float bodyR = radius * 0.66f;
+    // A domed cap: a side wall, a top face lit from the upper left, and a soft shadow.
+    const float bodyR = radius * 0.68f;
     const auto cap = juce::Rectangle<float> (bodyR * 2.0f, bodyR * 2.0f).withCentre (centre);
-    g.setColour (juce::Colours::black.withAlpha (0.10f));
-    g.fillEllipse (cap.translated (0.0f, 1.5f).expanded (0.5f));
-    g.setColour (t.knobBody);
+    for (int i = 3; i >= 1; --i)
+    {
+        g.setColour (juce::Colours::black.withAlpha (0.07f));
+        g.fillEllipse (cap.translated (1.0f, 3.0f).expanded ((float) i));
+    }
+    g.setColour (t.knobBody.darker (0.22f));
+    g.fillEllipse (cap.translated (0.0f, 2.0f));
+    g.setGradientFill (juce::ColourGradient (t.knobBody.brighter (0.25f), cap.getX() + bodyR * 0.6f, cap.getY() + bodyR * 0.45f,
+                                             t.knobBody.darker (0.14f), cap.getRight(), cap.getBottom(), true));
     g.fillEllipse (cap);
-    g.setColour (t.text.withAlpha (0.14f));
-    g.drawEllipse (cap, 1.0f);
+    g.setColour (t.text.withAlpha (0.10f));
+    g.drawEllipse (cap, 0.8f);
 
     g.setColour (t.text);
     juce::Path pointer;
-    pointer.addRoundedRectangle (-1.25f, -bodyR + 3.0f, 2.5f, bodyR * 0.48f, 1.25f);
+    pointer.addRoundedRectangle (-1.4f, -bodyR + 3.0f, 2.8f, bodyR * 0.46f, 1.4f);
     g.fillPath (pointer, juce::AffineTransform::rotation (angle).translated (centre));
 }
 
@@ -803,6 +809,9 @@ public:
         status.setJustificationType (juce::Justification::centredRight);
         addAndMakeVisible (status);
 
+#if WM_VARIANT >= 5
+        setUpModern();
+#endif
         setSize (baseWidth, baseHeight);
     }
 
@@ -910,6 +919,9 @@ public:
             }
         }
 #endif
+#if WM_VARIANT >= 5
+        refreshModern();
+#endif
         updateMorphReadout();
     }
 
@@ -974,6 +986,9 @@ public:
 
     void updateMorphReadout()
     {
+#if WM_VARIANT >= 5
+        tickModern();
+#endif
 #if WM_VARIANT >= 3
         updateRange();
 #endif
@@ -1002,6 +1017,10 @@ public:
     void paint (juce::Graphics& g) override
     {
         g.fillAll (theme.background);
+#if WM_VARIANT >= 5
+        paintModern (g);
+        return;
+#endif
 
         // Header band: flat, with a fine accent line under it.
         auto header = getLocalBounds().removeFromTop (64).toFloat();
@@ -1043,6 +1062,10 @@ public:
 
     void resized() override
     {
+#if WM_VARIANT >= 5
+        resizedModern();
+        return;
+#endif
         // Header.
         title.setBounds (20, 6, 230, 32);
         subtitle.setBounds (22, 36, 260, 18);
@@ -1137,6 +1160,76 @@ public:
         keyboard.setKeyWidth ((float) keyboard.getWidth() / 36.0f);   // C2 to C7 fills the width
 #endif
     }
+
+#if WM_VARIANT >= 5
+    /** Performance knobs, a row of menus, the range line and the keyboard. */
+    void layoutBottom (int top)
+    {
+        juce::Component* knobRow[] { &velocity, &glide, &bend, &wheel, &reverbMix, &reverbSize, &gain, &tradition, &drone };
+        const int step = (baseWidth - 32) / 9;
+        for (int i = 0; i < 9; ++i)
+            knobRow[i]->setBounds (16 + i * step + (step - 86) / 2, top, 86, 90);
+
+        const int y = top + 98;
+        playModeLabel.setBounds (16, y, 40, 28);
+        playMode.setBounds (60, y, 140, 28);
+        breathLabel.setBounds (212, y, 52, 28);
+        breathSource.setBounds (268, y, 160, 28);
+        tuningLabel.setBounds (440, y, 52, 28);
+        tuning.setBounds (496, y, 130, 28);
+        tonicLabel.setBounds (638, y, 44, 28);
+        tonic.setBounds (686, y, 160, 28);
+        rangeLabel.setBounds (962, y, 54, 28);
+        rangeMode.setBounds (1022, y, 142, 28);
+        rangeInfo.setBounds (16, y + 34, baseWidth - 180, 20);
+        status.setBounds (baseWidth - 160, y + 34, 144, 20);
+        keyboard.setBounds (16, y + 58, baseWidth - 32, 52);
+        keyboard.setKeyWidth ((float) keyboard.getWidth() / 45.0f);
+    }
+
+    void setUpBottom()
+    {
+        playModeLabel.setText ("Play", juce::dontSendNotification);
+        breathLabel.setText ("Breath", juce::dontSendNotification);
+        rangeLabel.setText ("Range", juce::dontSendNotification);
+        for (auto* l : { &playModeLabel, &breathLabel, &tuningLabel, &tonicLabel, &rangeLabel })
+        {
+            styleCaption (*l, 13.0f, false);
+            l->setJustificationType (juce::Justification::centredRight);
+        }
+        for (auto* c : std::initializer_list<juce::Component*> { &title, &subtitle, &morphReadout, &morphLabelA, &morphLabelB, &traditionInfo, &soundLabel })
+            c->setVisible (false);
+        savePatch.setButtonText ("Save");
+        loadPatch.setButtonText ("Load");
+        darkMode.setButtonText ("Dark");
+        tooltips.setButtonText ("Tips");
+    }
+
+    /** The header both new layouts share, to the right of `left`. */
+    void layoutHeader (int left)
+    {
+        prevPatch.setBounds (left, 16, 30, 32);
+        patchButton.setBounds (left + 34, 16, 200, 32);
+        nextPatch.setBounds (left + 238, 16, 30, 32);
+        savePatch.setBounds (left + 280, 16, 62, 32);
+        loadPatch.setBounds (left + 348, 16, 62, 32);
+        soundBox.setBounds (874, 16, 190, 32);
+        darkMode.setBounds (1076, 8, 92, 24);
+        tooltips.setBounds (1076, 34, 92, 24);
+    }
+
+    void paintTitle (juce::Graphics& g)
+    {
+        g.setColour (theme.accent);
+        g.fillEllipse (20.0f, 27.0f, 10.0f, 10.0f);
+        g.setColour (theme.text);
+        g.setFont (uiFont (19.0f, true));
+        g.drawText ("WIND MORPH", 38, 14, 150, 24, juce::Justification::centredLeft);
+        g.setColour (theme.dimText);
+        g.setFont (uiFont (11.0f));
+        g.drawText ("v" JucePlugin_VersionString, 38, 37, 80, 14, juce::Justification::centredLeft);
+    }
+#endif
 
     WindMorphEditor& editor;
     WindMorphProcessor& processor;
