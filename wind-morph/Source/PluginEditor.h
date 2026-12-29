@@ -57,6 +57,9 @@ public:
     void paint (juce::Graphics&) override;
     void setTheme (const Theme& th) { theme = th; repaint(); }
 
+    /** Draws the wave alone, with no box. */
+    bool bare = false;
+
 private:
     WindMorphProcessor& processor;
     Theme theme = Theme::creamsicle();
@@ -112,12 +115,15 @@ public:
     bool isInterestedInFileDrag (const juce::StringArray&) override;
     void filesDropped (const juce::StringArray&, int, int) override;
 
-    static constexpr int baseWidth = 1180, baseHeight = WM_VARIANT >= 3 ? 1010 : WM_VARIANT >= 2 ? 978 : WM_VARIANT >= 1 ? 886 : 790;
+    static constexpr int baseWidth = 1180, baseHeight = WM_VARIANT >= 5 ? 888 : WM_VARIANT >= 3 ? 1010 : WM_VARIANT >= 2 ? 978 : WM_VARIANT >= 1 ? 886 : 790;
 
     /** The size a new window opens at, as a fraction of the full size: the one
         last chosen, made smaller if it wouldn't fit in `screen`. */
     static double scaleToFit (double wanted, juce::Rectangle<int> screen);
     static double openingScale();
+
+    /** Which instrument the editor beside the wheel shows: 0 is A, 1 is B. */
+    void showSlot (int);
 
     /** For tests: switch skins without the button. */
     void setDarkMode (bool);

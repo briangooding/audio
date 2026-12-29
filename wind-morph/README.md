@@ -518,6 +518,16 @@ A sleeker window: a flat header, fine borders, slimmer knobs and sliders, and
 on/off switches in place of check boxes. The layout, both skins' colors and every
 sound version are as before.
 
+#### Wind Morph 1.6.4 (Wheel layout, on a side branch)
+
+Every instrument sits around one large morph knob: click a name to load it into
+the instrument you are editing, right-click to load it into the other. One editor
+beside the wheel switches between A and B. Sound is unchanged.
+
+> **Test build on this branch:** it is called **Wind Morph Wheel** and has its own plugin ID, so
+> it installs beside Wind Morph instead of replacing it. Projects made with
+> Wind Morph keep using Wind Morph. Don't merge the name change into `main`.
+
 ## How to use
 
 ### Install and make your first sound

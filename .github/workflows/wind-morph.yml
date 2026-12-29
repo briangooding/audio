@@ -14,7 +14,7 @@ permissions:
 # is built and shipped, for Windows only.
 env:
   PLUGIN_TARGET: WindMorph
-  PLUGIN_NAME: Wind Morph
+  PLUGIN_NAME: Wind Morph Wheel
 
 jobs:
   build:
@@ -64,6 +64,6 @@ jobs:
       # The artifact is the zip itself, so the download has the plugin straight inside.
       - uses: actions/upload-artifact@v4
         with:
-          name: WindMorph-${{ env.PLUGIN_VERSION }}-Windows
+          name: WindMorphWheel-${{ env.PLUGIN_VERSION }}-Windows
           path: wind-morph/stage/
           if-no-files-found: error

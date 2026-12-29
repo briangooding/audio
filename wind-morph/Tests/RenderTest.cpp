@@ -1628,7 +1628,7 @@ namespace
                  && editor->getWidth() == juce::roundToInt (WindMorphEditor::baseWidth * WindMorphEditor::openingScale()),
                "editor opens at the chosen size, fitted to the screen");
         check (WindMorphEditor::scaleToFit (1.0, { 0, 0, 2560, 1440 }) == 1.0, "a big screen gets the full size");
-        check (WindMorphEditor::scaleToFit (1.0, { 0, 0, 1536, 816 }) < 0.75, "a short screen gets a smaller window");
+        check (WindMorphEditor::scaleToFit (1.0, { 0, 0, 1280, 640 }) < 0.75, "a short screen gets a smaller window");
         check (WindMorphEditor::scaleToFit (1.0, { 0, 0, 640, 480 }) == 0.6, "never below the smallest size");
 
         for (bool dark : { false, true })
@@ -1644,6 +1644,16 @@ namespace
             }
         }
         editor->setDarkMode (false);
+#if WM_VARIANT >= 5
+        editor->showSlot (1);
+        if (outDir != juce::File())
+        {
+            juce::PNGImageFormat png;
+            juce::FileOutputStream s (outDir.getChildFile ("editor-slot-b.png"));
+            if (s.openedOk()) { s.setPosition (0); s.truncate(); png.writeImageToStream (editor->createComponentSnapshot (editor->getLocalBounds(), true, 2.0f), s); }
+        }
+        editor->showSlot (0);
+#endif
 
         editor->setSize (WindMorphEditor::baseWidth * 3 / 4, WindMorphEditor::baseHeight * 3 / 4);
         check (editor->createComponentSnapshot (editor->getLocalBounds()).isValid(), "editor scales down");

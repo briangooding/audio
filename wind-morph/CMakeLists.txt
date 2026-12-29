@@ -2,7 +2,7 @@ cmake_minimum_required(VERSION 3.22)
 
 set(CMAKE_OSX_DEPLOYMENT_TARGET "10.15" CACHE STRING "Minimum macOS version")
 
-project(WindMorph VERSION 1.6.2 LANGUAGES C CXX)
+project(WindMorph VERSION 1.6.4 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -95,7 +95,7 @@ endfunction()
 # Wind Morph: the one plugin, updated in place. Its version is the project's
 # (MAJOR.MINOR.PATCH at the top); it keeps the original's plugin code and bundle
 # id, and plays every saved project with the sound version it was made with.
-wm_add_plugin(WindMorph  "Wind Morph"   Wmp1 "com.windmorph.plugin"  5 ${PROJECT_VERSION})
+wm_add_plugin(WindMorph  "Wind Morph Wheel"   WmWh "com.windmorph.plugin.wheel"  5 ${PROJECT_VERSION})
 
 if(WM_BUILD_TESTS)
     # Plays an earlier build's saved state through the new one and compares

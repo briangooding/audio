@@ -216,7 +216,8 @@ void WindLookAndFeel::apply (const Theme& th)
 void WindLookAndFeel::drawRotarySlider (juce::Graphics& g, int x, int y, int w, int h, float pos,
                                         float start, float end, juce::Slider& s)
 {
-    const auto bounds = juce::Rectangle<float> ((float) x, (float) y, (float) w, (float) h).reduced (3.0f);
+    const bool big = s.getProperties()["bigMorph"];
+    const auto bounds = juce::Rectangle<float> ((float) x, (float) y, (float) w, (float) h).reduced (big ? 8.0f : 3.0f);
     const float radius = juce::jmin (bounds.getWidth(), bounds.getHeight()) * 0.5f;
     const auto centre = bounds.getCentre();
     const float arcRadius = radius - 3.0f;
@@ -251,9 +252,19 @@ void WindLookAndFeel::drawRotarySlider (juce::Graphics& g, int x, int y, int w, 
     g.setColour (t.text.withAlpha (0.10f));
     g.drawEllipse (cap, 0.8f);
 
+    if (big)
+    {
+        const int b = juce::roundToInt (pos * 100.0f);
+        g.setColour (t.text);
+        g.setFont (uiFont (34.0f, true));
+        g.drawText (juce::String (100 - b) + " : " + juce::String (b), cap.translated (0.0f, 2.0f), juce::Justification::centred);
+        g.setFont (uiFont (13.0f, true));
+        g.drawText ("Morph", cap.translated (0.0f, 34.0f), juce::Justification::centred);
+    }
+
     g.setColour (t.text);
     juce::Path pointer;
-    pointer.addRoundedRectangle (-1.4f, -bodyR + 3.0f, 2.8f, bodyR * 0.46f, 1.4f);
+    pointer.addRoundedRectangle (-1.4f, -bodyR + 3.0f, 2.8f, bodyR * (big ? 0.22f : 0.46f), 1.4f);
     g.fillPath (pointer, juce::AffineTransform::rotation (angle).translated (centre));
 }
 
@@ -371,10 +382,13 @@ void Knob::resized()
 void Scope::paint (juce::Graphics& g)
 {
     const auto r = getLocalBounds().toFloat();
-    g.setColour (theme.field);
-    g.fillRoundedRectangle (r, 8.0f);
-    g.setColour (theme.text.withAlpha (0.12f));
-    g.drawRoundedRectangle (r.reduced (0.5f), 8.0f, 1.0f);
+    if (! bare)
+    {
+        g.setColour (theme.field);
+        g.fillRoundedRectangle (r, 8.0f);
+        g.setColour (theme.text.withAlpha (0.12f));
+        g.drawRoundedRectangle (r.reduced (0.5f), 8.0f, 1.0f);
+    }
 
     processor.copyScope (samples.data(), (int) samples.size());
 
@@ -402,14 +416,18 @@ void Scope::paint (juce::Graphics& g)
     fill.lineTo (area.getRight(), area.getCentreY());
     fill.lineTo (area.getX(), area.getCentreY());
     fill.closeSubPath();
-    g.setColour (theme.scopeFill);
-    g.fillPath (fill);
+    if (! bare)
+    {
+        g.setColour (theme.scopeFill);
+        g.fillPath (fill);
+    }
     g.setColour (theme.scopeLine);
     g.strokePath (wave, juce::PathStrokeType (1.6f));
 
     g.setColour (theme.dimText);
     g.setFont (uiFont (12.0f));
-    g.drawText ("Output", r.reduced (10.0f, 4.0f), juce::Justification::topLeft);
+    if (! bare)
+        g.drawText ("Output", r.reduced (10.0f, 4.0f), juce::Justification::topLeft);
 }
 
 //==============================================================================
@@ -595,6 +613,115 @@ void SlotPanel::resized()
     refStatus.setBounds (16, 444, getWidth() - 32, 20);
 #endif
 }
+
+#if WM_VARIANT >= 5
+//==============================================================================
+/** Every built-in instrument around the morph knob, Eastern on the left and
+    Western on the right. Click one to load it into the instrument being edited;
+    right-click to load it into the other. */
+class InstrumentWheel final : public juce::Component,
+                              public juce::SettableTooltipClient
+{
+public:
+    explicit InstrumentWheel (WindMorphProcessor& p) : processor (p)
+    {
+        setTooltip ("Click an instrument to load it into the one you are editing. Right-click to load it into the other.");
+    }
+
+    void setTheme (const Theme& th)  { theme = th; repaint(); }
+    void setActive (int s)           { active = s; repaint(); }
+
+    void paint (juce::Graphics& g) override
+    {
+        g.setColour (theme.text);
+        g.setFont (uiFont (13.0f, true));
+        g.drawText ("Eastern", 8, 0, 100, 20, juce::Justification::centredLeft);
+        g.drawText ("Western", getWidth() - 108, 0, 100, 20, juce::Justification::centredRight);
+
+        // Lines from the knob to the two chosen instruments.
+        for (int s = 1; s >= 0; --s)
+            for (const auto& item : layout())
+                if (processor.getSlotName (s) == item.name)
+                {
+                    const auto centre = getLocalBounds().toFloat().getCentre();
+                    const auto dot = item.dot;
+                    const auto towards = (dot - centre) / juce::jmax (1.0f, dot.getDistanceFrom (centre));
+                    g.setColour (colourFor (s));
+                    g.drawLine ({ centre + towards * 118.0f, dot }, 1.5f);
+                }
+
+        for (const auto& item : layout())
+        {
+            const bool isA = processor.getSlotName (0) == item.name, isB = processor.getSlotName (1) == item.name;
+            const int s = (isA && isB) ? active : isA ? 0 : isB ? 1 : -1;
+            auto text = item.name;
+            if (s >= 0)
+            {
+                text = (isA && isB ? juce::String ("A+B ") : juce::String (s == 0 ? "A " : "B ")) + text;
+                g.setColour (colourFor (s));
+                g.fillRoundedRectangle (item.area, item.area.getHeight() * 0.5f);
+                g.setColour (s == 0 ? juce::Colours::black : theme.panel);
+            }
+            else
+                g.setColour (theme.text);
+            g.setFont (uiFont (14.0f, s >= 0));
+            g.drawText (text, item.area.reduced (8.0f, 0.0f),
+                        item.left ? juce::Justification::centredRight : juce::Justification::centredLeft);
+            g.setColour (s >= 0 ? colourFor (s) : theme.text.withAlpha (0.3f));
+            g.fillEllipse (juce::Rectangle<float> (8.0f, 8.0f).withCentre (item.dot));
+        }
+    }
+
+    void mouseUp (const juce::MouseEvent& ev) override
+    {
+        for (const auto& item : layout())
+            if (item.area.expanded (12.0f, 6.0f).contains (ev.position))
+            {
+                processor.loadInstrument (ev.mods.isPopupMenu() ? 1 - active : active, item.index);
+                repaint();
+                return;
+            }
+    }
+
+private:
+    struct Item
+    {
+        juce::String name;
+        int index;
+        bool left;
+        juce::Rectangle<float> area;
+        juce::Point<float> dot;
+    };
+
+    juce::Colour colourFor (int s) const   { return s == 0 ? theme.accent : theme.text; }
+
+    std::vector<Item> layout() const
+    {
+        const auto& lib = wm::instrumentLibrary();
+        int count[2] {}, seen[2] {};
+        for (const auto& def : lib)
+            ++count[def.region == wm::Region::western ? 1 : 0];
+
+        std::vector<Item> items;
+        const float cx = (float) getWidth() * 0.5f, cy = (float) getHeight() * 0.5f;
+        for (size_t i = 0; i < lib.size(); ++i)
+        {
+            const int side = lib[i].region == wm::Region::western ? 1 : 0;
+            const float y = 40.0f + (float) seen[side]++ * ((float) getHeight() - 60.0f) / (float) juce::jmax (1, count[side] - 1);
+            const float d = (y - cy) / (cy + 20.0f);
+            const float dx = 118.0f + 36.0f * std::sqrt (juce::jmax (0.0f, 1.0f - d * d));
+            const float dotX = side == 0 ? cx - dx : cx + dx;
+            const juce::Rectangle<float> area (side == 0 ? dotX - 116.0f : dotX + 8.0f, y - 12.0f, 108.0f, 24.0f);
+            items.push_back ({ lib[i].name, (int) i, side == 0, area, { dotX, y } });
+        }
+        return items;
+    }
+
+    WindMorphProcessor& processor;
+    Theme theme = Theme::creamsicle();
+    int active = 0;
+};
+#endif
 
 //==============================================================================
 /** The interface at its design size; the editor scales it to the window. */
@@ -1227,8 +1354,90 @@ public:
         g.drawText ("WIND MORPH", 38, 14, 150, 24, juce::Justification::centredLeft);
         g.setColour (theme.dimText);
         g.setFont (uiFont (11.0f));
-        g.drawText ("v" JucePlugin_VersionString, 38, 37, 80, 14, juce::Justification::centredLeft);
+        g.drawText ("WHEEL TEST  v" JucePlugin_VersionString, 38, 37, 150, 14, juce::Justification::centredLeft);
     }
+#endif
+
+#if WM_VARIANT >= 5
+    int slotShown = 0;
+    std::unique_ptr<InstrumentWheel> instrumentWheel;
+    juce::TextButton slotTab[2];
+    juce::String traditionTip;
+
+    void setUpModern()
+    {
+        setUpBottom();
+        instrumentWheel = std::make_unique<InstrumentWheel> (processor);
+        addAndMakeVisible (*instrumentWheel);
+
+        morph.setSliderStyle (juce::Slider::RotaryHorizontalVerticalDrag);
+        morph.setRotaryParameters (juce::MathConstants<float>::pi * 1.25f, juce::MathConstants<float>::pi * 2.75f, true);
+        morph.getProperties().set ("bigMorph", true);
+        morph.toFront (false);
+        scope.bare = true;
+        scope.toFront (false);
+
+        for (int s = 0; s < 2; ++s)
+        {
+            slotTab[s].setRadioGroupId (2);
+            slotTab[s].setClickingTogglesState (true);
+            slotTab[s].onClick = [this, s] { setSlotShown (s); };
+            addAndMakeVisible (slotTab[s]);
+        }
+        slotTab[0].setToggleState (true, juce::dontSendNotification);
+        traditionTip = tradition.slider.getTooltip();
+    }
+
+    void setSlotShown (int s)
+    {
+        slotShown = s;
+        slotTab[s].setToggleState (true, juce::dontSendNotification);
+        instrumentWheel->setActive (s);
+        resized();
+    }
+
+    void resizedModern()
+    {
+        layoutHeader (240);
+        instrumentWheel->setBounds (12, 80, 524, 580);
+        morph.setBounds (12 + 262 - 118, 80 + 290 - 118, 236, 236);
+        scope.setBounds (12 + 262 - 90, 80 + 290 + 130, 180, 80);
+
+        const int x = 548, w = baseWidth - x - 16;
+        slotA.setVisible (slotShown == 0);
+        slotB.setVisible (slotShown == 1);
+        slotA.setBounds (x, 188, w, 470);
+        slotB.setBounds (x, 188, w, 470);
+        for (int s = 0; s < 2; ++s)
+        {
+            slotTab[s].setBounds (x + s * (w / 2), 72, w / 2 - 2, 34);
+            const bool shown = slotShown == s;
+            instrumentBox[s].setBounds (x, 114, 220, 32);
+            instrumentFacts[s].setBounds (x + 232, 120, w - 232, 20);
+            instrumentInfo[s].setBounds (x + 4, 150, w - 8, 36);
+            instrumentBox[s].setVisible (shown);
+            instrumentFacts[s].setVisible (shown);
+            instrumentInfo[s].setVisible (shown);
+        }
+        layoutBottom (668);
+    }
+
+    void paintModern (juce::Graphics& g)
+    {
+        paintTitle (g);
+        g.setColour (theme.panelEdge);
+        g.fillRect (0, 64, baseWidth, 1);
+    }
+
+    void refreshModern()
+    {
+        for (int s = 0; s < 2; ++s)
+            slotTab[s].setButtonText (juce::String (s == 0 ? "A: " : "B: ") + processor.getSlotName (s));
+        tradition.slider.setTooltip (traditionTip + "\n\n" + traditionInfo.getText());
+        instrumentWheel->setTheme (theme);
+    }
+
+    void tickModern() {}
 #endif
 
     WindMorphEditor& editor;
@@ -1330,6 +1539,16 @@ WindMorphEditor::~WindMorphEditor()
     tooltipWindow.reset();
     content.reset();
     setLookAndFeel (nullptr);
+}
+
+void WindMorphEditor::showSlot (int slot)
+{
+#if WM_VARIANT >= 5
+    content->setSlotShown (slot);
+    refreshFromProcessor();
+#else
+    juce::ignoreUnused (slot);
+#endif
 }
 
 void WindMorphEditor::setDarkMode (bool dark)
