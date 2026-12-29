@@ -1613,6 +1613,8 @@ namespace
         WindMorphProcessor proc;
         proc.prepareToPlay (48000.0, 256);
         proc.loadFactoryPatch (23);   // Dizi to Xiao
+        const double previousScale = WindMorphProcessor::getPreferredWindowScale();
+        WindMorphProcessor::setPreferredWindowScale (1.0);
 
         // Some signal for the scope.
         juce::AudioBuffer<float> buf (2, 256);
@@ -1622,7 +1624,12 @@ namespace
 
         std::unique_ptr<juce::AudioProcessorEditor> ed (proc.createEditor());
         auto* editor = dynamic_cast<WindMorphEditor*> (ed.get());
-        check (editor != nullptr && editor->getWidth() == WindMorphEditor::baseWidth, "editor opens at its design size");
+        check (editor != nullptr
+                 && editor->getWidth() == juce::roundToInt (WindMorphEditor::baseWidth * WindMorphEditor::openingScale()),
+               "editor opens at the chosen size, fitted to the screen");
+        check (WindMorphEditor::scaleToFit (1.0, { 0, 0, 2560, 1440 }) == 1.0, "a big screen gets the full size");
+        check (WindMorphEditor::scaleToFit (1.0, { 0, 0, 1536, 816 }) < 0.75, "a short screen gets a smaller window");
+        check (WindMorphEditor::scaleToFit (1.0, { 0, 0, 640, 480 }) == 0.6, "never below the smallest size");
 
         for (bool dark : { false, true })
         {
@@ -1641,6 +1648,34 @@ namespace
         editor->setSize (WindMorphEditor::baseWidth * 3 / 4, WindMorphEditor::baseHeight * 3 / 4);
         check (editor->createComponentSnapshot (editor->getLocalBounds()).isValid(), "editor scales down");
         ed.reset();
+        check (std::abs (WindMorphProcessor::getPreferredWindowScale() - 0.75) < 0.01, "the chosen size is remembered");
+        WindMorphProcessor::setPreferredWindowScale (previousScale);
+
+#if WM_VARIANT >= 5
+        // A note outside the range is counted, so the window can say so.
+        proc.loadFactoryPatch (0);
+        int note = -1;
+        const int before = proc.getSkippedNotes (note);
+        midi.addEvent (juce::MidiMessage::noteOn (1, 60, 0.8f), 0);
+        proc.processBlock (buf, midi);
+        check (proc.getSkippedNotes (note) == before + 1 && note == 60, "middle C on a dizi is reported as skipped");
+        if (outDir != juce::File())
+        {
+            std::unique_ptr<juce::AudioProcessorEditor> warned (proc.createEditor());
+            midi.clear();
+            midi.addEvent (juce::MidiMessage::noteOn (1, 60, 0.8f), 0);
+            proc.processBlock (buf, midi);
+            dynamic_cast<WindMorphEditor*> (warned.get())->setDarkMode (false);   // redraws at once
+            juce::PNGImageFormat png;
+            juce::FileOutputStream s (outDir.getChildFile ("editor-skipped-note.png"));
+            if (s.openedOk())
+            {
+                s.setPosition (0);
+                s.truncate();
+                png.writeImageToStream (warned->createComponentSnapshot (warned->getLocalBounds()), s);
+            }
+        }
+#endif
     }
 }
 

@@ -110,6 +110,11 @@ public:
 
     static constexpr int baseWidth = 1180, baseHeight = WM_VARIANT >= 3 ? 1010 : WM_VARIANT >= 2 ? 978 : WM_VARIANT >= 1 ? 886 : 790;
 
+    /** The size a new window opens at, as a fraction of the full size: the one
+        last chosen, made smaller if it wouldn't fit in `screen`. */
+    static double scaleToFit (double wanted, juce::Rectangle<int> screen);
+    static double openingScale();
+
     /** For tests: switch skins without the button. */
     void setDarkMode (bool);
 
@@ -137,7 +142,7 @@ private:
     std::unique_ptr<juce::TooltipWindow> tooltipWindow;
     std::unique_ptr<juce::FileChooser> fileChooser;
     juce::String statusMessage;
-    int refreshCounter = 0;
+    int refreshCounter = 0, openedWidth = 0;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (WindMorphEditor)
 };

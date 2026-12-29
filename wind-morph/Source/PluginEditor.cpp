@@ -2,6 +2,8 @@
 
 namespace
 {
+    constexpr float dimmed = 0.55f;   // switched-off controls stay readable
+
     juce::Font uiFont (float size, bool bold = false)
     {
         return juce::Font (juce::FontOptions (size, bold ? juce::Font::bold : juce::Font::plain));
@@ -428,7 +430,7 @@ void SlotPanel::refreshState()
     const bool on = processor.isSlotOn (slot);
     onToggle.setToggleState (on, juce::dontSendNotification);
 
-    const float alpha = on ? 1.0f : 0.4f;
+    const float alpha = on ? 1.0f : dimmed;
     exciter.setAlpha (alpha);
     exciterLabel.setAlpha (alpha);
     for (auto* k : knobs)
@@ -444,13 +446,13 @@ void SlotPanel::refreshState()
     {
         c->setEnabled (hasExtras);
         if (! hasExtras)
-            c->setAlpha (0.4f);
+            c->setAlpha (dimmed);
     }
 
 #if WM_VARIANT >= 5
     const bool hasRefAttack = processor.getSoundVersion() >= 6;   // came with sound 1.6
     refAttackToggle.setEnabled (hasRefAttack);
-    refAttackToggle.setAlpha (hasRefAttack ? alpha : 0.4f);
+    refAttackToggle.setAlpha (hasRefAttack ? alpha : dimmed);
 #endif
 
     const auto info = processor.getReferenceInfo (slot);
@@ -837,7 +839,7 @@ public:
         slotA.refreshState();
         slotB.refreshState();
         morph.setEnabled (processor.isSlotOn (0) && processor.isSlotOn (1));
-        morph.setAlpha (morph.isEnabled() ? 1.0f : 0.4f);
+        morph.setAlpha (morph.isEnabled() ? 1.0f : dimmed);
 #endif
 #if WM_VARIANT >= 2
         {
@@ -856,7 +858,7 @@ public:
             for (auto* c : std::initializer_list<juce::Component*> { &tradition, &drone, &tuning, &tonic, &tuningLabel, &tonicLabel })
             {
                 c->setEnabled (sound >= 2);
-                c->setAlpha (sound >= 2 ? 1.0f : 0.4f);
+                c->setAlpha (sound >= 2 ? 1.0f : dimmed);
             }
         }
 #endif
@@ -865,6 +867,13 @@ public:
 
 #if WM_VARIANT >= 3
     /** Greys out the keys the instrument can't play, and says where the range is. */
+    void forgetSkippedNotes()
+    {
+        int note = -1;
+        seenSkips = processor.getSkippedNotes (note);
+        skippedUntil = 0;
+    }
+
     void updateRange()
     {
         const bool limited = processor.isRangeLimited();
@@ -874,7 +883,7 @@ public:
         juce::String text;
         const bool hasRanges = processor.getSoundVersion() >= 3;
         rangeMode.setEnabled (hasRanges);
-        rangeMode.setAlpha (hasRanges ? 1.0f : 0.4f);
+        rangeMode.setAlpha (hasRanges ? 1.0f : dimmed);
         if (! hasRanges)
             text = "Ranges start with sound 1.3: this project plays every note, as it always did. Choose a newer Sound at the top to use them.";
         else if (! limited)
@@ -897,6 +906,20 @@ public:
             else
                 text = "No traditional range for a custom instrument: every note plays.";
         }
+        // Say why a key was silent, for a few seconds after it was played.
+        int skipped = -1;
+        const int count = processor.getSkippedNotes (skipped);
+        if (count != seenSkips)
+        {
+            seenSkips = count;
+            skippedUntil = juce::Time::getMillisecondCounter() + 4000;
+        }
+        const bool warn = hasRanges && limited && skipped >= 0 && ! r.contains (skipped)
+                           && juce::Time::getMillisecondCounter() < skippedUntil;
+        if (warn)
+            text = noteName (skipped) + " is outside the range, so it made no sound. Play " + rangeText (r)
+                   + ", or set Range to Any note.";
+        rangeInfo.setFont (uiFont (13.0f, warn));
         rangeInfo.setText (text, juce::dontSendNotification);
     }
 #endif
@@ -1114,6 +1137,8 @@ public:
 
 #if WM_VARIANT >= 3
     RangeKeyboard keyboard;
+    int seenSkips = 0;
+    juce::uint32 skippedUntil = 0;
     juce::Label rangeLabel, rangeInfo;
     juce::ComboBox rangeMode;
     std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> rangeAttachment;
@@ -1128,12 +1153,17 @@ WindMorphEditor::WindMorphEditor (WindMorphProcessor& p)
 {
     setLookAndFeel (&lookAndFeel);
     content = std::make_unique<Content> (*this);
+#if WM_VARIANT >= 3
+    content->forgetSkippedNotes();
+#endif
     addAndMakeVisible (*content);
 
     setResizable (true, true);
     getConstrainer()->setFixedAspectRatio ((double) baseWidth / (double) baseHeight);
     setResizeLimits (baseWidth * 6 / 10, baseHeight * 6 / 10, baseWidth * 2, baseHeight * 2);
-    setSize (baseWidth, baseHeight);
+    const double scale = openingScale();
+    setSize (juce::roundToInt (baseWidth * scale), juce::roundToInt (baseHeight * scale));
+    openedWidth = getWidth();
 
     processor.addChangeListener (this);
     applyTheme();
@@ -1141,8 +1171,30 @@ WindMorphEditor::WindMorphEditor (WindMorphProcessor& p)
     startTimerHz (30);
 }
 
+double WindMorphEditor::scaleToFit (double wanted, juce::Rectangle<int> screen)
+{
+    constexpr int hostBars = 100;   // the title and tool bars a DAW puts around the window
+    double fits = wanted;
+    if (! screen.isEmpty())
+        fits = juce::jmin (wanted, (screen.getHeight() - hostBars) / (double) baseHeight,
+                           screen.getWidth() / (double) baseWidth);
+    return juce::jlimit (0.6, 2.0, fits);
+}
+
+double WindMorphEditor::openingScale()
+{
+    juce::Rectangle<int> screen;
+    if (const auto* display = juce::Desktop::getInstance().getDisplays().getPrimaryDisplay())
+        screen = display->userArea;
+    return scaleToFit (WindMorphProcessor::getPreferredWindowScale(), screen);
+}
+
 WindMorphEditor::~WindMorphEditor()
 {
+    // Only a size the user chose is remembered, not one made to fit a screen.
+    if (openedWidth > 0 && getWidth() != openedWidth)
+        WindMorphProcessor::setPreferredWindowScale (getWidth() / (double) baseWidth);
+
     stopTimer();
     processor.removeChangeListener (this);
     tooltipWindow.reset();

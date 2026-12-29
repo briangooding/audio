@@ -496,6 +496,22 @@ void WindMorphProcessor::setDarkMode (bool dark)
     }
 }
 
+double WindMorphProcessor::getPreferredWindowScale()
+{
+    if (auto prefs = openPreferences())
+        return prefs->getDoubleValue ("windowScale", 1.0);
+    return 1.0;
+}
+
+void WindMorphProcessor::setPreferredWindowScale (double scale)
+{
+    if (auto prefs = openPreferences())
+    {
+        prefs->setValue ("windowScale", scale);
+        prefs->saveIfNeeded();
+    }
+}
+
 void WindMorphProcessor::setTooltipsEnabled (bool enabled)
 {
     apvts.state.setProperty (tooltipsProperty, enabled, nullptr);
@@ -601,7 +617,11 @@ void WindMorphProcessor::handleMidi (const juce::MidiMessage& m)
             const bool playable = juce::roundToInt (rangeParam->load()) == 1 || currentRange().contains ((int) n);
             silencedNotes.set (n, ! playable);
             if (! playable)
+            {
+                skippedNote.store ((int) n, std::memory_order_relaxed);
+                skippedCount.fetch_add (1, std::memory_order_release);
                 return;
+            }
         }
         else if (silencedNotes.test (n))
         {
@@ -980,11 +1000,8 @@ namespace
     void writeSamplesReadme (const juce::File& root)
     {
         const auto readme = root.getChildFile ("READ ME.txt");
-        if (readme.existsAsFile())
-            return;
-
-        juce::String text;
-        text << "Wind Morph 2 reference recordings\n\n"
+        juce::String old;
+        old << "Wind Morph 2 reference recordings\n\n"
              << "Put recordings of the real instrument in the folder named after it, for example\n"
              << "  Dizi/Dizi_C5.wav   Dizi/Dizi_G5.wav   Duduk/Duduk_A3.wav\n\n"
              << "- One steady, sustained note per file, mono or stereo, WAV, AIFF, FLAC or OGG.\n"
@@ -994,6 +1011,25 @@ namespace
              << "- Only use recordings you have the right to use.\n"
              << "- In the plugin, press Reference On for that instrument, then blend it with Ref Mix.\n"
              << "  Use the Samples button to pick a different folder or reload after adding files.\n";
+        // An untouched copy of the earlier text is brought up to date; a file the
+        // user has edited is left alone.
+        if (readme.existsAsFile()
+             && readme.loadFileAsString().removeCharacters ("\r") != old.removeCharacters ("\r"))
+            return;
+
+        juce::String text;
+        text << "Wind Morph reference recordings\n\n"
+             << "Put recordings of the real instrument in the folder named after it, for example\n"
+             << "  Dizi/Dizi_C5.wav   Dizi/Dizi_G5.wav   Duduk/Duduk_A3.wav\n\n"
+             << "- One steady, sustained note per file, mono or stereo, WAV, AIFF, FLAC or OGG.\n"
+             << "- Put the note at the end of the file name (C5, A#3, Db4; C4 is middle C). A file\n"
+             << "  with no note in its name has its pitch measured instead.\n"
+             << "- Several notes across the range sound best: each note plays the nearest recording.\n"
+             << "- Only use recordings you have the right to use.\n"
+             << "- In the plugin, press Samples... and reload, then turn on Reference for that\n"
+             << "  instrument and blend it with Ref Mix.\n"
+             << "- The samples that come with Wind Morph have their attacks trimmed off, so turn on\n"
+             << "  Model attacks as well: the model then plays each attack.\n";
         readme.replaceWithText (text);
     }
 }

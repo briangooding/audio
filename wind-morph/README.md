@@ -134,11 +134,13 @@ to 5). Projects made with those keep working:
   This was checked sample by sample on every factory patch and on random
   settings, before and after saving the project again.
 - **Wind Morph 2 to 5** stay installable as they were, so projects that use them
-  keep loading. Their saved settings also open in Wind Morph 1.5.0 or newer (copy a
-  patch across, or load a `.wmpatch`) and play on sound 1.1 to 1.4 with the
-  same result, checked the same way.
+  keep loading.
 
-Patches (`.wmpatch`) from any version open in any newer one.
+Patches (`.wmpatch`) from any version open in any newer one. A patch holds the
+settings but not the sound version: it plays on whatever the **Sound** menu says,
+and a new instance says the newest. To hear a patch as it sounded where you saved
+it, choose that version's sound in the menu (the table above shows which is which,
+for example 1.3 for a patch from Wind Morph 4).
 
 #### Wind Morph 2
 
@@ -163,13 +165,16 @@ next to the model, as a reference or as part of the sound:
 - **Ready-made samples** come with the download in *Reference Samples*, and are in
   [`reference-samples/`](reference-samples/): held notes for the dizi, xiao, shakuhachi, bansuri,
   duduk, ney, hulusi and bawu. Copy the instrument folders into
-  `Documents/Wind Morph Samples`, then press *Samples...* and reload.
+  `Documents/Wind Morph Samples`, press *Samples...* and reload, then turn on
+  *Reference* (it starts off) and *Model attacks* (these files have their attacks
+  trimmed off, so the model has to play them).
 - Choosing an instrument loads its folder. *Samples...* picks a different folder,
   reloads after you add files, or opens the folder.
 - *Reference* switches the recordings on or off for that instrument; *Ref Mix*
   blends from the model (left) to the recordings (right). Halfway you hear both.
   With Reference off, or no recordings found, you hear the model alone.
-- Each note plays the nearest recording, from its real attack, then loops its
+- Each note plays the nearest recording from its start (its real attack, if the
+  file has one), then loops its
   steady part seamlessly (a whole number of periods, with a cross-fade at the
   join) and is re-pitched to the note played. More notes across the range sound
   more natural, as each recording is shifted less.
@@ -498,9 +503,38 @@ half-holed notes; the hulusi, bawu and sheng stay within about 0.4 cents. The
 automatic intonation now steps back during a slide, so it neither fights it nor
 overshoots its end, and *Traditional* intervals are kept.
 
+#### Wind Morph 1.6.1
+
+Fixes only; every sound version plays exactly as before.
+
+- A key outside the instrument's range now says so beside the keyboard.
+- The window fits the screen when it opens and remembers the size you choose.
+- Switched-off controls are easier to read.
+- The `READ ME.txt` in the samples folder is up to date (an edited one is left alone).
+
 ## How to use
 
-Load the plugin in your DAW (see Getting the plugin under Deploy to download a build), then use the controls described below.
+### Install and make your first sound
+
+The download is for Windows only; on macOS or Linux, build it (see Building).
+
+1. Sign in to GitHub (it only gives build downloads to signed-in users).
+2. Open the latest **Wind Morph** run under
+   [Actions](https://github.com/briangooding/audio/actions/workflows/wind-morph.yml)
+   and download `WindMorph-<version>-Windows`.
+3. Right-click the zip and choose **Extract All**, because a DAW can't load a plugin from inside a zip.
+4. Close your DAW, so the old plugin isn't in use.
+5. Copy the whole `Wind Morph.vst3` folder (not just a file inside it) to
+   `C:\Program Files\Common Files\VST3`, and allow the administrator prompt.
+6. Open the DAW and rescan plugins, then add Wind Morph to an instrument track.
+7. Play between **G4 and A6** (C4 is middle C). A new instance is a dizi, which
+   like the real flute has no lower notes. To play any key, set **Range** (beside
+   the keyboard at the bottom) to **Any note**.
+
+To try it without a DAW, run `Wind Morph <version>.exe` from the extracted folder
+and pick your sound card and MIDI keyboard under **Options**, **Audio/MIDI Settings**.
+
+The window opens small enough for your screen and remembers the size you drag it to.
 
 ### Controls
 
@@ -529,6 +563,8 @@ Performance:
   Wheel** (to morph), **Reverb**, **Room**, **Gain**.
 - **Range** (beside the keyboard): *Traditional* plays only the instrument's
   real range; *Any note* plays every key.
+- **Reference** (on each instrument, off to start): plays recordings of the real
+  instrument, blended by **Ref Mix**.
 - **Model attacks** (beside Reference, from sound 1.6): the model plays attacks,
   slurs and slides; the recording fills the held notes.
 - **Sound** (in the header): the sound version this project plays with (see
@@ -647,15 +683,13 @@ with one of those.
 
 Every push that changes this folder builds Wind Morph for Windows
 (`.github/workflows/wind-morph.yml` at the repository root; it can also be run
-by hand from the **Actions** tab). Open the latest **Wind Morph** run under the
-**Actions** tab and download `WindMorph-<version>-Windows` (for example
-`WindMorph-1.6.0-Windows`). It contains `Wind Morph.vst3`, the standalone
-`Wind Morph <version>.exe`, and a `Demos` folder with recordings of the instruments and
-morphs made by the test run. Copy the `.vst3` to:
+by hand from the **Actions** tab). The download holds `Wind Morph.vst3`, the
+standalone `Wind Morph <version>.exe`, a `Reference Samples` folder, and a `Demos`
+folder with recordings made by the test run. To install it, follow **Install and
+make your first sound** under How to use. GitHub deletes old build downloads after
+a while; run the workflow again if none is left.
 
-`C:\Program Files\Common Files\VST3`, replacing any older `Wind Morph.vst3`
-(projects keep their sound), then rescan plugins in your DAW. The `.vst3`
-has no version in its name on purpose, so a new build replaces the old one
-instead of installing beside it. The
-build isn't signed with a developer certificate, so Windows may ask before
-running the standalone app the first time.
+The `.vst3` has no version in its name on purpose, so a new build replaces the old
+one instead of installing beside it (projects keep their sound). The build isn't
+signed with a developer certificate, so Windows may ask before running the
+standalone app the first time.

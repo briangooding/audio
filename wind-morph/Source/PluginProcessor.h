@@ -85,6 +85,19 @@ public:
     bool areTooltipsEnabled() const;
     void setTooltipsEnabled (bool);
 
+    /** How many notes have been skipped for being outside the range, and the
+        latest of them in `note`, so the window can say why a key was silent. */
+    int getSkippedNotes (int& note) const noexcept
+    {
+        note = skippedNote.load (std::memory_order_relaxed);
+        return skippedCount.load (std::memory_order_acquire);
+    }
+
+    /** The window size the user last chose, as a fraction of the full size. Kept
+        with the preferences, not in projects. */
+    static double getPreferredWindowScale();
+    static void setPreferredWindowScale (double);
+
     /** The morph as heard right now (after smoothing and the mod wheel), 0..1. */
     float getHeardMorph() const noexcept                    { return heardMorph.load (std::memory_order_relaxed); }
 
@@ -226,6 +239,7 @@ private:
                       * verbMixParam = nullptr, *verbSizeParam = nullptr, *gainParam = nullptr;
 
     std::atomic<float> heardMorph { 0.0f };
+    std::atomic<int> skippedNote { -1 }, skippedCount { 0 };
 
     static constexpr int scopeSize = 2048;
     std::array<float, scopeSize> scope {};
