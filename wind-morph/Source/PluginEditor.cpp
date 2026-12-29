@@ -659,7 +659,7 @@ public:
         styleCaption (soundLabel, 12.5f, true);
         soundLabel.setJustificationType (juce::Justification::centredRight);
         const char* what[] { "the original", "realism, references", "Eastern playing", "traditional ranges",
-                             "measured western", "measured Eastern", "living Eastern" };
+                             "measured western", "measured Eastern", "living Eastern", "quicker attacks" };
         for (int v = PluginConfig::latestSound; v >= 0; --v)
             soundBox.addItem (juce::String (PluginConfig::soundNames[v]) + ": " + what[v]
                                   + (v == PluginConfig::latestSound ? "  (newest)" : ""), v + 1);

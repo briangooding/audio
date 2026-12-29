@@ -46,6 +46,15 @@ namespace
     constexpr float holeLevel = 0.045f;      // sound 1.6's air at a moving finger
     constexpr float membraneLevel = 0.80f;   // sound 1.6's dimo, set (tools/measure/voicing.py) so a full note keeps sound 1.5's measured balance
 
+    // Sound 1.7: how a note is started, for the jet, reed and lips. Tuned by
+    // measuring the model's own attacks, overshoot and cracks; not fitted to recordings.
+    constexpr std::array<float, numExciters> tongueBreaths { 0.6f, 0.2f, 0.5f };    // how much the breath pulses
+    constexpr std::array<float, numExciters> tongueHolds   { 0.8f, 0.75f, 0.8f };   // breath (0..1) at which the bore starts to take over
+    constexpr std::array<float, numExciters> tonguePeriods { 4.0f, 4.0f, 6.0f };    // periods it takes to
+    constexpr std::array<float, numExciters> settledTone   { 0.92f, 0.45f, 0.187f }; // a held note's fundamental (RMS in the bore) for each unit of breath, nearly the same for every note
+    constexpr std::array<float, numExciters> tongueEasing  { 4.0f, 1.3f, 1.2f };    // how late the player eases off as the note fills in (higher = later)
+    constexpr float jetTongue = -0.15f, lipTongue = -0.4f;                          // how far the jet and lips are moved
+
     // Wind Morph 3: scale degrees of a tradition.
     int degreeOf (int note, int tonic) noexcept         { return ((note - tonic) % 12 + 12) % 12; }
     bool isOpen (const Tradition& t, int note, int tonic) noexcept { return ((t.openNotes >> degreeOf (note, tonic)) & 1) != 0; }
@@ -302,7 +311,8 @@ void WindVoice::prepare (double sampleRate, uint32_t seed)
 void WindVoice::reset()
 {
     radNow = {};
-    active = gate = false;
+    active = gate = tongueDue = false;
+    tongueLeft = tongue = 0.0f;
     fresh = true;
     envelope = pressure = fadeGain = chiffEnv = 0.0f;
     crackTime.fill (0.0f);
@@ -352,6 +362,7 @@ void WindVoice::noteOn (int newNote, float vel)
     fresh = true;                 // take the remembered tuning for this note
     silentTime = 0.0f;
     chiffEnv = 1.0f;
+    tongueDue = true;
     timeSinceOn = 0.0f;
     scoopDecay = 1.0f;
     if (! wasSounding)
@@ -442,6 +453,7 @@ void WindVoice::updateCoefficients (const ControlFrame& c) noexcept
         const float cone = 1.0f - clamp01 (p.bore);
         reedHalfGain = 1.0f - 0.5f * cone;
         reedFullGain = 0.5f * cone;
+        reedTongue = 0.05f + 0.2f * (1.0f - cone) * (1.0f - cone);   // a cone answers more strongly, so it needs less
 
         // A cone is kept darker relative to its note (and capped), or low
         // notes prefer their second mode.
@@ -496,6 +508,56 @@ void WindVoice::updateCoefficients (const ControlFrame& c) noexcept
     }
 }
 
+void WindVoice::startTongue (const ControlFrame& c) noexcept
+{
+    // Left to itself, a waveguide's tone grows out of breath noise by a fixed
+    // factor per trip along the bore, so a low note, whose trips are long, takes
+    // most of a second to speak, and a higher mode sometimes gets there first (a
+    // crack). A player doesn't wait: the lips already buzz, or the tongue sets the
+    // reed or jet moving, at the note they want. So a new note starts with the
+    // exciter moved at the pitch being aimed at. That holds until most of the
+    // breath has arrived (so the Attack knob still sets the pace), then hands
+    // over to the bore within a few periods. Slurs don't use it: the tube already sounds.
+    if (tongueDue && c.perf.tongued)
+    {
+        tongueAmt = clamp01 (1.0f - 2.0f * envelope);   // none while the last note still sounds: it carries the tube along
+        tonguePhase = 0.0f;
+        tongueLeft = 1.0f;
+    }
+    tongueDue = false;
+    if (! c.perf.tongued)
+        tongueLeft = 0.0f;
+    if (tongueLeft <= 0.0f)
+        return;
+
+    // The player eases off as the tube answers, and stops pushing once the note has
+    // its settled level for this breath. Without this, slow attacks swell far past
+    // that level and drop back (brass most).
+    const float blown[] { 0.95f + 0.35f * pressure, 0.42f + 0.38f * pressure, 0.60f + 0.50f * pressure };
+
+    float total = 0.0f, periods = 0.0f, ease = 0.0f;
+    tongueBreath = tongueHold = 0.0f;
+    for (size_t m = 0; m < (size_t) numExciters; ++m)
+    {
+        total        += c.weights[m];
+        tongueBreath += c.weights[m] * tongueBreaths[m];
+        tongueHold   += c.weights[m] * tongueHolds[m];
+        periods      += c.weights[m] * tonguePeriods[m];
+        const float reached = intonation[m].getLevel() / (settledTone[m] * blown[m] * std::max (0.02f, envelope));
+        ease         += c.weights[m] * clamp01 (tongueEasing[m] * (1.0f - reached));
+    }
+    total = std::max (total, 1.0e-6f);
+    tongueBreath /= total;
+    tongueHold /= total;
+    tongueEase = ease / total;
+    tongueInc = 2.0f * pi * currentFreq / (float) sr;
+    tongueStep = currentFreq * total / (periods * (float) sr);
+
+    // The pitch heard now is the player's, not the bore's: nothing to correct or remember yet.
+    for (auto& t : intonation)
+        t.setTrust (0.0f);
+}
+
 float WindVoice::tickJet (float pIn) noexcept
 {
     const float boreOut = jetBore.read (jetBoreLen - 1.0f);
@@ -505,6 +567,8 @@ float WindVoice::tickJet (float pIn) noexcept
     float pd = pIn - jetRefl * temp;
     jetDelay.write (pd);
     pd = jetDelay.read (jetLen);
+    if (tongueLeft > 0.0f)
+        pd += jetTongue * pIn * tongue;
 
     // Jet deflection: the cubic sigmoid of Cook's flute.
     pd = std::clamp (pd * (pd * pd - 1.0f), -1.0f, 1.0f);
@@ -519,7 +583,10 @@ float WindVoice::tickReed (float pIn) noexcept
     const float full = reedBore.read (reedLen - 1.0f);
     const float r = reedDC.process (reedLoopGain * reedLoss.process (reedFullGain * full - reedHalfGain * half));
     const float pd = r - pIn;
-    const float reed = std::clamp (0.7f + reedSlope * pd, -1.0f, 1.0f);
+    float opening = 0.7f + reedSlope * pd;
+    if (tongueLeft > 0.0f)
+        opening += reedTongue * tongue;
+    const float reed = std::clamp (opening, -1.0f, 1.0f);
     reedBore.write (std::clamp (pIn + pd * reed, -4.0f, 4.0f));
     return half;
 }
@@ -529,7 +596,10 @@ float WindVoice::tickLips (float pIn) noexcept
     const float mouth = 0.3f * pIn;
     const float bore = lipReflect * lipLoss.process (lipBore.read (lipBoreLen - 1.0f));
     const float x = lipFilter.process (mouth - bore);
-    const float open = std::clamp (lipRest - 4.0f * x, 0.0f, 1.0f);   // lips part, then blow shut
+    float parting = lipRest - 4.0f * x;
+    if (tongueLeft > 0.0f)
+        parting += lipTongue * tongue;
+    const float open = std::clamp (parting, 0.0f, 1.0f);   // lips part, then blow shut
     const float out = open * mouth + (1.0f - open) * bore;
     lipBore.write (std::clamp (lipDC.process (out), -4.0f, 4.0f));
     return out;
@@ -1037,6 +1107,8 @@ void WindVoice::render (float* out, int numSamples, const ControlFrame& c,
         for (auto& t : intonation)
             t.setTrust (1.0f);
 
+    startTongue (c);
+
     // A new note starts from what this pitch needed last time.
     const int noteIndex = std::clamp ((int) std::lround (targetPitch), 0, 127);
     if (fresh)
@@ -1148,6 +1220,16 @@ void WindVoice::render (float* out, int numSamples, const ControlFrame& c,
         {
             dip *= dipDecay;
             blow *= 1.0f - 0.35f * dip;
+        }
+
+        if (tongueLeft > 0.0f)
+        {
+            if (envelope > tongueHold || ! gate)
+                tongueLeft = std::max (0.0f, tongueLeft - tongueStep);
+            tongue = tongueAmt * tongueEase * tongueLeft * tongueLeft * (3.0f - 2.0f * tongueLeft) * std::sin (tonguePhase);
+            tonguePhase += tongueInc;
+            if (tonguePhase > 2.0f * pi) tonguePhase -= 2.0f * pi;
+            blow *= 1.0f + tongueBreath * tongue;
         }
 
         float y = 0.0f;

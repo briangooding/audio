@@ -90,6 +90,12 @@ struct PerformanceParams
         own sound source, attack air). Needs `eastern`. Off, the sound is exactly
         1.5's; western instruments sound the same either way. */
     bool  living        = false;
+
+    /** Sound 1.7: notes start the way a player starts them, with the reed, lips
+        or jet already moving at the note's pitch, so the tone doesn't have to
+        grow out of breath noise (slowest on low notes). Off, the sound is
+        exactly 1.6's. */
+    bool  tongued       = false;
 };
 
 //==============================================================================
@@ -311,6 +317,9 @@ public:
     /** Correction to apply to the model's frequency, in cents. */
     float getCents() const noexcept             { return cents; }
 
+    /** How strong the note's fundamental is in the bore (RMS, over about four periods). */
+    float getLevel() const noexcept             { return std::sqrt (energyLow); }
+
     /** True once a measurement was taken since the last reset or setCents. */
     bool hasLocked() const noexcept             { return locked; }
 
@@ -368,6 +377,7 @@ private:
     enum Model { jetModel = 0, reedModel = 1, lipModel = 2, numModels = 3 };
 
     void updateCoefficients (const ControlFrame&) noexcept;
+    void startTongue (const ControlFrame&) noexcept;
     float tickJet (float pressure) noexcept;
     float tickReed (float pressure) noexcept;
     float tickLips (float pressure) noexcept;
@@ -500,6 +510,13 @@ private:
     dsp::Noise liveRng;                // its own, so older sounds' noise never changes
     dsp::Biquad membraneBP;
     float airHz = 5200.0f, liveLoss = 1.0f;
+
+    // Sound 1.7: the player's own movement of the exciter at the start of a note (WindVoice::startTongue).
+    bool tongueDue = false;
+    float tongueLeft = 0.0f;           // 1 while the breath arrives, then falls to 0 as the bore takes over
+    float tongueAmt = 0.0f, tongueEase = 0.0f, tonguePhase = 0.0f, tongueInc = 0.0f, tongueStep = 0.0f, tongueHold = 0.8f, tongueBreath = 0.0f;
+    float tongue = 0.0f;               // this sample's movement, -1..1
+    float reedTongue = 0.0f;           // how far it moves the reed, by the shape of the bore
 
     float halfSmooth = 0.0f, tuneSmooth = 0.0f, airFollow = 0.0f, dronePhase = 0.0f, droneEnv = 0.0f;
 };

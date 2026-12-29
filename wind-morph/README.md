@@ -125,6 +125,7 @@ that an older sound doesn't have are greyed out on it.
 | 1.4 | Wind Morph 5 | Measured radiation: oboe, bassoon, alto sax, horn, trumpet and trombone filtered to match recordings of the real instruments |
 | 1.5 | Wind Morph 1.5.0 | Measured Eastern instruments: dizi, bansuri, duduk, ney and shakuhachi matched to recordings |
 | 1.6 | Wind Morph 1.6.0 | Living Eastern playing: half-holes, slides, yuri, the dimo and breath noise that answer to the phrase and the breath; voiced bodies for the other seven Eastern instruments; Model attacks for recordings |
+| 1.7 | Wind Morph 1.7.0 | Quicker attacks on every instrument, most on low notes, and far fewer that blare or crack |
 
 **Before 1.5.0** each version was a separate plugin (Wind Morph, Wind Morph 2
 to 5). Projects made with those keep working:
@@ -359,7 +360,7 @@ its audio breaks its terms of service and the performances are copyrighted.
 Their Wind Morph 4 sound is unchanged (checked bit for bit).
 
 **Not yet matched:** attacks (real notes speak in 10 to 100 ms at the low end
-where the model takes 100 to 600 ms), the clarinet's harmonic balance, and soft
+where the model takes 100 to 600 ms; shortened in 1.7.0, below), the clarinet's harmonic balance, and soft
 dynamics (the recordings are all ff).
 
 The source recordings are the University of Iowa Electronic Music Studios'
@@ -518,6 +519,66 @@ A sleeker window: a flat header, fine borders, slimmer knobs and sliders, and
 on/off switches in place of check boxes. The layout, both skins' colors and every
 sound version are as before.
 
+#### Wind Morph 1.7.0
+
+Low notes used to speak late: a real one takes 10 to 100 ms, the model up to a second.
+Sound 1.7 starts every tongued note sooner, on every instrument. Slurs, held notes and all the settings
+work as before, and projects on older sounds don't change. An older project moves to it by choosing 1.7 in the
+**Sound** menu.
+
+**Why it was slow.** The model's tone grew out of breath noise, by a fixed factor on each trip along the
+tube. A low note's trips are long, so it took many tenths of a second, and sometimes a wrong mode got there
+first: the bassoon, oboe and alto sax could blare up to 28 dB over the note for as long as a second.
+
+**What changed.** A player doesn't wait for that: the lips already buzz, or the tongue sets the reed or the air
+jet moving, at the note they want. Sound 1.7 moves the exciter at the note's pitch while the breath arrives, eases
+off as the tube fills, and hands over to it within 4 to 6 periods. The **Attack** knob still sets how fast the breath
+arrives, so it now decides the attack instead of the tube.
+
+Time from the key to 90% of the settled level, in ms, dry at 48 kHz with vibrato and scoop off ("lowest octave": 7
+notes at 3 velocities):
+
+| Instrument | Lowest note, 1.6 | 1.7 | Lowest octave on average, 1.6 | 1.7 | Slowest, 1.7 |
+| --- | --- | --- | --- | --- | --- |
+| French Horn (B1) | 868 | 90 | 704 | 98 | 175 |
+| Trombone (E2) | 616 | 179 | 495 | 149 | 187 |
+| Bassoon (Bb1) | 499 | 85 | 497 | 110 | 146 |
+| Trumpet (E3) | 288 | 113 | 257 | 99 | 114 |
+| Alto Sax (C#3) | 270 | 182 | 236 | 137 | 194 |
+| Oboe (Bb3) | 186 | 96 | 178 | 93 | 109 |
+| Clarinet (D3) | 339 | 107 | 287 | 99 | 110 |
+| Flute (C4) | 156 | 94 | 139 | 89 | 100 |
+| Piccolo (D5) | 81 | 56 | 75 | 54 | 61 |
+| Recorder (F4) | 113 | 62 | 92 | 55 | 67 |
+| Pan Flute (G4) | 138 | 97 | 120 | 92 | 101 |
+| Duduk (F#3) | 409 | 219 | 364 | 192 | 264 |
+| Ney (G3) | 275 | 118 | 290 | 108 | 126 |
+| Xiao (G3) | 325 | 179 | 259 | 155 | 205 |
+| Bansuri (A3) | 230 | 139 | 209 | 125 | 139 |
+| Shakuhachi (D4) | 154 | 107 | 140 | 103 | 130 |
+| Dizi (G4) | 107 | 68 | 94 | 61 | 73 |
+| Hulusi (C4) | 274 | 98 | 247 | 104 | 123 |
+| Bawu (C4) | 254 | 113 | 237 | 119 | 143 |
+| Sheng (G3) | 302 | 106 | 261 | 94 | 121 |
+| Shehnai (A3) | 234 | 106 | 189 | 97 | 120 |
+| Hichiriki (F4) | 168 | 108 | 154 | 97 | 125 |
+| Suona (F4) | 136 | 73 | 115 | 71 | 81 |
+
+44.1 and 96 kHz give much the same. Over those 21 notes per instrument, sound 1.6 had 33 of 483 that blared more than
+6 dB over their settled level at 48 kHz; 1.7 has none. Short notes gain most: 100 ms on the lowest clarinet, hulusi or duduk
+note used to reach a thirtieth of its level or less, and now comes within 4 dB of it.
+
+**What stays slower than a real instrument.** The duduk and xiao (about 0.2 s on their lowest notes) have a soft
+Attack setting of 80 to 90 ms, which was left alone; turn Attack down for a harder start. The trombone and alto sax
+take about 0.18 s on their lowest notes: pushing them harder made them overshoot. The real 10 to 100 ms was measured
+from 10% to 90% of the level on western instruments, so it compares only roughly with these times from the key.
+The new attacks were tuned on the model's own behavior, **not** fitted to recordings.
+
+**Also different.** A few jet notes (mostly on the flute's lowest octave) and one or two on other instruments can settle in one of two
+tones, and noise used to pick which. They now mostly settle in the plainer one, so the flute's C4 is less bright than on 1.6.
+On brass, tonguing a new pitch less than about 0.1 s after a sounding note can give a short peak. Sound 1.6 did this too,
+but on 1.7 it is about 1 to 2 dB higher on average.
+
 ## How to use
 
 ### Install and make your first sound
@@ -638,6 +699,11 @@ and as loud as before; free reeds hold their pitch; the swell on crossing to a
 half-holed note; slides, yuri, grace notes, dimo and breath responding as described;
 that slides land true; Model attacks; random playing at extreme settings; and that
 older patches and projects load with the new setting off.
+For 1.7.0 it plays every instrument and morph again on sound 1.7 and checks, at 44.1, 48 and 96 kHz, that low notes
+speak sooner than on 1.6 on every instrument, none starts with a blare, and held notes keep their level and
+tuning; that the Attack knob still sets the pace; that random playing at extreme settings stays finite, dies
+away and peaks about as high as on 1.6; and
+that a project on sound 1.6 stays there.
 Given an output directory it
 writes demo recordings and screenshots there. The host check loads the built
 VST3 through a VST3 host and plays a note. The compatibility check loads an
@@ -648,6 +714,9 @@ reopens it again, and requires all three to play a phrase with identical samples
 Run it against every earlier release before each new version.
 
 #### Known limits
+
+These describe sounds 1.0 to 1.6. On sound 1.7 low notes speak in about 0.05 to 0.26 seconds and none tested
+blares at the start, though the lowest bassoon notes can still waver in pitch for the first 0.3 seconds.
 
 The lowest note or two of the conical reeds (alto sax, bassoon, suona,
 shehnai) can start out of tune or briefly jump to a higher mode in the first
@@ -666,8 +735,8 @@ notes speak within about 0.2 seconds.
 - `Source/PluginConfig.h`: which build the sources make (`WM_VARIANT`: 5 for
   Wind Morph 1.x, 1 to 4 for the frozen Wind Morph 2 to 5) and the sound versions
 - `Source/WindModel.*`: the physical models, voices, intonation, morph, the
-  reference-recording player, Wind Morph 3's Eastern playing and sound 1.6's living
-  playing (`WindVoice::livingBlock`; no JUCE, so it can be tested on its own)
+  reference-recording player, Wind Morph 3's Eastern playing, sound 1.6's living
+  playing (`WindVoice::livingBlock`) and sound 1.7's attacks (`WindVoice::startTongue`; no JUCE, so it can be tested on its own)
 - `Source/Instruments.*`: the instrument library, factory patches, the
   Eastern instruments' traditions, Wind Morph 4's traditional ranges and
   the measured radiation (western from sound 1.4, Eastern from 1.5; seven more

@@ -65,7 +65,12 @@ patch format, saved-state type or sound):
   `Radiation::voiced` entries (`since = 6`): set by hand, **not** fitted to recordings, and labeled "voiced" in the
   interface. Never call them measured; once there are clean recordings, fit them as a new sound version.
   `tools/measure/voicing.py` compares sounds 1.5 and 1.6 note by note.
+- **Wind Morph 1.7.0** (still `WM_VARIANT 5`): sound 1.7, behind `PerformanceParams::tongued` (`WindVoice::startTongue`, all
+  instruments). A tongued note starts with the jet, reed or lips moved at the note's pitch until the breath has arrived,
+  then hands over to the bore; slurs, and notes re-tongued while the last one still sounds, don't use it. The movement is only
+  added inside `if (tongueLeft > 0)`, so older sounds run the same arithmetic. No new parameters. The constants at the top of
+  `WindModel.cpp` were tuned on the model's own attack time, overshoot and cracks, **not** fitted to recordings. Never call them measured.
 - **`reference-samples/`** ship in the download, not inside the plugin. Only CC0 or CC BY recordings, with credit in
   `CREDITS.md` (written by `make_reference.py`). Never Pianobook samples: its license forbids sharing or re-synthesis.
 
-The next sound change is **Wind Morph 1.7.0** (sound 1.7), in the same plugin.
+The next sound change is **Wind Morph 1.8.0** (sound 1.8), in the same plugin.
