@@ -25,7 +25,8 @@ Wind Morph has moved to this scheme (1.5.0). Infinite Bow and Photo Freq still u
 (each change a new numbered plugin: Infinite Bow 2, Photo Freq 4, ...). Move each to this scheme
 the next time it changes, keeping its existing numbered plugins frozen so projects that use them keep loading.
 
-Each plugin's folder has a `CLAUDE.md` with the details.
+Each plugin's folder has a `CLAUDE.md` with the details. This file holds the main rules: if a folder's
+file disagrees, follow this one and fix that file.
 
 ## Link to the output when it is ready (all projects)
 
@@ -45,8 +46,9 @@ a generated file), give the user a direct link to it in the reply. Don't just sa
 
 Each folder's `.github/workflows` files (Pages, plugin builds) do not run from a subfolder. GitHub only runs
 workflows from the repo's root `.github/workflows`. Wind Morph's Windows build is there
-(`.github/workflows/wind-morph.yml`, filtered to `wind-morph/**`). `photo-to-frequency/.github/workflows/build.yml`
-and the `infinite-bow` build still don't run from this repo; give each a root workflow the same way.
+(`.github/workflows/wind-morph.yml`, filtered to `wind-morph/**`), and so is Infinite Bow's
+(`.github/workflows/infinite-bow.yml`). `photo-to-frequency/.github/workflows/build.yml` still doesn't run
+from this repo; give it a root workflow the same way.
 
 ## Repo blurb (all repos)
 
