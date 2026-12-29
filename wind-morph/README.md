@@ -518,6 +518,16 @@ A sleeker window: a flat header, fine borders, slimmer knobs and sliders, and
 on/off switches in place of check boxes. The layout, both skins' colors and every
 sound version are as before.
 
+#### Wind Morph 1.6.3 (Stage layout, on a side branch)
+
+A playing-first window. The **Play** page is one large surface: drag the puck
+left and right to morph, up and down for more or less vibrato on both
+instruments. The knobs for A and B are on the **Shape** page. Sound is unchanged.
+
+> **Test build on this branch:** it is called **Wind Morph Stage** and has its own plugin ID, so
+> it installs beside Wind Morph instead of replacing it. Projects made with
+> Wind Morph keep using Wind Morph. Don't merge the name change into `main`.
+
 ## How to use
 
 ### Install and make your first sound

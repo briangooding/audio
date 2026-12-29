@@ -315,10 +315,16 @@ void WindLookAndFeel::drawToggleButton (juce::Graphics& g, juce::ToggleButton& b
 void WindLookAndFeel::drawComboBox (juce::Graphics& g, int w, int h, bool, int, int, int, int, juce::ComboBox& box)
 {
     const auto r = juce::Rectangle<float> (0.0f, 0.0f, (float) w, (float) h).reduced (0.5f);
-    g.setColour (t.field);
-    g.fillRoundedRectangle (r, 9.0f);
-    g.setColour (box.isMouseOver (true) ? t.accent : t.text.withAlpha (0.18f));
-    g.drawRoundedRectangle (r, 9.0f, 1.0f);
+    if (! box.getProperties()["big"] || box.isMouseOver (true))
+    {
+        if (! box.getProperties()["big"])
+        {
+            g.setColour (t.field);
+            g.fillRoundedRectangle (r, 9.0f);
+        }
+        g.setColour (box.isMouseOver (true) ? t.text.withAlpha (0.45f) : t.text.withAlpha (0.18f));
+        g.drawRoundedRectangle (r, 9.0f, 1.0f);
+    }
 
     const float cx = (float) w - 15.0f, cy = (float) h * 0.5f;
     juce::Path chevron;
@@ -336,7 +342,10 @@ void WindLookAndFeel::positionComboBoxText (juce::ComboBox& box, juce::Label& la
 }
 
 juce::Font WindLookAndFeel::getLabelFont (juce::Label& l)                 { return l.getFont(); }
-juce::Font WindLookAndFeel::getComboBoxFont (juce::ComboBox&)            { return uiFont (14.0f); }
+juce::Font WindLookAndFeel::getComboBoxFont (juce::ComboBox& box)
+{
+    return uiFont (box.getProperties()["big"] ? 52.0f : 14.0f);
+}
 juce::Font WindLookAndFeel::getTextButtonFont (juce::TextButton&, int)   { return uiFont (14.0f, true); }
 juce::Font WindLookAndFeel::getPopupMenuFont()                           { return uiFont (15.0f); }
 
@@ -371,10 +380,13 @@ void Knob::resized()
 void Scope::paint (juce::Graphics& g)
 {
     const auto r = getLocalBounds().toFloat();
-    g.setColour (theme.field);
-    g.fillRoundedRectangle (r, 8.0f);
-    g.setColour (theme.text.withAlpha (0.12f));
-    g.drawRoundedRectangle (r.reduced (0.5f), 8.0f, 1.0f);
+    if (! bare)
+    {
+        g.setColour (theme.field);
+        g.fillRoundedRectangle (r, 8.0f);
+        g.setColour (theme.text.withAlpha (0.12f));
+        g.drawRoundedRectangle (r.reduced (0.5f), 8.0f, 1.0f);
+    }
 
     processor.copyScope (samples.data(), (int) samples.size());
 
@@ -402,14 +414,18 @@ void Scope::paint (juce::Graphics& g)
     fill.lineTo (area.getRight(), area.getCentreY());
     fill.lineTo (area.getX(), area.getCentreY());
     fill.closeSubPath();
-    g.setColour (theme.scopeFill);
-    g.fillPath (fill);
-    g.setColour (theme.scopeLine);
+    if (! bare)
+    {
+        g.setColour (theme.scopeFill);
+        g.fillPath (fill);
+    }
+    g.setColour (bare ? theme.text.withAlpha (0.55f) : theme.scopeLine);
     g.strokePath (wave, juce::PathStrokeType (1.6f));
 
     g.setColour (theme.dimText);
     g.setFont (uiFont (12.0f));
-    g.drawText ("Output", r.reduced (10.0f, 4.0f), juce::Justification::topLeft);
+    if (! bare)
+        g.drawText ("Output", r.reduced (10.0f, 4.0f), juce::Justification::topLeft);
 }
 
 //==============================================================================
@@ -595,6 +611,105 @@ void SlotPanel::resized()
     refStatus.setBounds (16, 444, getWidth() - 32, 20);
 #endif
 }
+
+#if WM_VARIANT >= 5
+//==============================================================================
+/** The playing surface: drag the puck left and right to morph from A to B, and
+    up and down to add or take away vibrato on both instruments together. */
+class MorphPad final : public juce::Component,
+                       public juce::SettableTooltipClient
+{
+public:
+    explicit MorphPad (WindMorphProcessor& p)
+        : processor (p),
+          morph (*p.apvts.getParameter ("morph"), [this] (float v) { position = v; repaint(); })
+    {
+        vib = { p.apvts.getParameter ("a_vibDepth"), p.apvts.getParameter ("b_vibDepth") };
+        setTooltip ("Drag left or right to morph from A to B. Drag up or down for more or less vibrato on both instruments.");
+        morph.sendInitialUpdate();
+    }
+
+    void setTheme (const Theme& th)  { theme = th; repaint(); }
+
+    bool canMorph() const            { return processor.isSlotOn (0) && processor.isSlotOn (1); }
+
+    void paint (juce::Graphics& g) override
+    {
+        const auto area = travel();
+        g.setColour (theme.text.withAlpha (0.25f));
+        const float dashes[] { 2.0f, 6.0f };
+        g.drawDashedLine ({ area.getCentreX(), area.getY(), area.getCentreX(), area.getBottom() }, dashes, 2);
+        g.drawDashedLine ({ area.getX(), area.getCentreY(), area.getRight(), area.getCentreY() }, dashes, 2);
+        g.setColour (theme.text);
+        g.setFont (uiFont (13.0f, true));
+        g.drawText ("More vibrato", getLocalBounds().withHeight (40), juce::Justification::centred);
+        g.drawText ("Less vibrato", getLocalBounds().removeFromBottom (40), juce::Justification::centred);
+
+        const auto puck = juce::Rectangle<float> (96.0f, 96.0f).withCentre (puckCentre());
+        for (int i = 6; i >= 1; --i)
+        {
+            g.setColour (juce::Colours::black.withAlpha (0.035f));
+            g.fillEllipse (puck.translated (0.0f, 8.0f).expanded ((float) i));
+        }
+        g.setGradientFill (juce::ColourGradient (theme.knobBody.brighter (0.2f), puck.getX() + 30.0f, puck.getY() + 24.0f,
+                                                 theme.knobBody.darker (0.14f), puck.getRight(), puck.getBottom(), true));
+        g.fillEllipse (puck);
+        g.setColour (theme.text);
+        const int b = juce::roundToInt (position * 100.0f);
+        g.setFont (uiFont (22.0f, true));
+        g.drawText (juce::String (100 - b) + " : " + juce::String (b), puck.translated (0.0f, -7.0f), juce::Justification::centred);
+        g.setFont (uiFont (12.0f, true));
+        g.drawText ("Morph", puck.translated (0.0f, 17.0f), juce::Justification::centred);
+    }
+
+    void mouseDown (const juce::MouseEvent& ev) override
+    {
+        startY = ev.position.y;
+        for (size_t i = 0; i < 2; ++i)
+        {
+            startVib[i] = vib[i]->getValue();
+            vib[i]->beginChangeGesture();
+        }
+        morph.beginGesture();
+        mouseDrag (ev);
+    }
+
+    void mouseDrag (const juce::MouseEvent& ev) override
+    {
+        const auto area = travel();
+        if (canMorph())
+            morph.setValueAsPartOfGesture (juce::jlimit (0.0f, 1.0f, (ev.position.x - area.getX()) / area.getWidth()));
+        const float up = (startY - ev.position.y) / area.getHeight();
+        for (size_t i = 0; i < 2; ++i)
+            vib[i]->setValueNotifyingHost (juce::jlimit (0.0f, 1.0f, startVib[i] + up));
+        repaint();
+    }
+
+    void mouseUp (const juce::MouseEvent&) override
+    {
+        morph.endGesture();
+        for (auto* v : vib)
+            v->endChangeGesture();
+    }
+
+private:
+    juce::Rectangle<float> travel() const   { return getLocalBounds().toFloat().reduced (60.0f, 52.0f); }
+
+    juce::Point<float> puckCentre() const
+    {
+        const auto area = travel();
+        const float v = 0.5f * (vib[0]->getValue() + vib[1]->getValue());
+        return { area.getX() + area.getWidth() * position, area.getBottom() - area.getHeight() * v };
+    }
+
+    WindMorphProcessor& processor;
+    Theme theme = Theme::creamsicle();
+    float position = 0.0f, startY = 0.0f;
+    std::array<juce::RangedAudioParameter*, 2> vib {};
+    std::array<float, 2> startVib {};
+    juce::ParameterAttachment morph;
+};
+#endif
 
 //==============================================================================
 /** The interface at its design size; the editor scales it to the window. */
@@ -1227,7 +1342,160 @@ public:
         g.drawText ("WIND MORPH", 38, 14, 150, 24, juce::Justification::centredLeft);
         g.setColour (theme.dimText);
         g.setFont (uiFont (11.0f));
-        g.drawText ("v" JucePlugin_VersionString, 38, 37, 80, 14, juce::Justification::centredLeft);
+        g.drawText ("STAGE TEST  v" JucePlugin_VersionString, 38, 37, 150, 14, juce::Justification::centredLeft);
+    }
+#endif
+
+#if WM_VARIANT >= 5
+    static constexpr int pageTop = 72, pageHeight = 470;
+    int page = 0;
+    std::unique_ptr<MorphPad> pad;
+    juce::TextButton playTab, shapeTab;
+    juce::ToggleButton playOn[2], playRef[2];
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> playRefAttachment[2];
+    juce::String traditionTip;
+
+    void setUpModern()
+    {
+        setUpBottom();
+        pad = std::make_unique<MorphPad> (processor);
+        addAndMakeVisible (*pad);
+        morph.setVisible (false);
+        scope.bare = true;
+        scope.setInterceptsMouseClicks (false, false);
+        scope.toFront (false);
+        pad->toFront (false);
+
+        playTab.setButtonText ("Play");
+        shapeTab.setButtonText ("Shape A and B");
+        int i = 0;
+        for (auto* tab : { &playTab, &shapeTab })
+        {
+            tab->setRadioGroupId (1);
+            tab->setClickingTogglesState (true);
+            tab->onClick = [this, i] { setPage (i); };
+            addAndMakeVisible (*tab);
+            ++i;
+        }
+        playTab.setToggleState (true, juce::dontSendNotification);
+
+        for (int s = 0; s < 2; ++s)
+        {
+            playOn[s].setButtonText ("On");
+            playOn[s].setTooltip ("Switch this instrument off to hear the other one on its own.");
+            playOn[s].onClick = [this, s] { processor.setSlotOn (s, playOn[s].getToggleState()); };
+            playRef[s].setButtonText ("Reference");
+            playRef[s].setTooltip ("Reference: plays recordings of the real instrument, blended with the model. Set the blend and load samples on the Shape page.");
+            playRefAttachment[s] = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (
+                processor.apvts, WindMorphProcessor::slotPrefix (s) + "refOn", playRef[s]);
+            addAndMakeVisible (playOn[s]);
+            addAndMakeVisible (playRef[s]);
+            instrumentInfo[s].toFront (false);
+            instrumentFacts[s].toFront (false);
+            instrumentBox[s].toFront (false);
+        }
+        instrumentBox[1].setJustificationType (juce::Justification::centredRight);
+        instrumentFacts[1].setJustificationType (juce::Justification::centredRight);
+        instrumentInfo[1].setJustificationType (juce::Justification::topRight);
+        for (int s = 0; s < 2; ++s)
+        {
+            playOn[s].toFront (false);
+            playRef[s].toFront (false);
+        }
+        traditionTip = tradition.slider.getTooltip();
+    }
+
+    void setPage (int p)
+    {
+        page = p;
+        (p == 0 ? playTab : shapeTab).setToggleState (true, juce::dontSendNotification);
+        resized();
+        repaint();
+    }
+
+    void resizedModern()
+    {
+        const bool play = page == 0;
+        playTab.setBounds (200, 16, 70, 32);
+        shapeTab.setBounds (274, 16, 136, 32);
+        layoutHeader (432);
+
+        pad->setBounds (16, pageTop, baseWidth - 32, pageHeight);
+        scope.setBounds (16, 280, baseWidth - 32, 140);
+        pad->setVisible (play);
+        scope.setVisible (play);
+        slotA.setVisible (! play);
+        slotB.setVisible (! play);
+        const int panelW = (baseWidth - 48) / 2;
+        slotA.setBounds (16, pageTop, panelW, pageHeight);
+        slotB.setBounds (32 + panelW, pageTop, panelW, pageHeight);
+
+        for (int s = 0; s < 2; ++s)
+        {
+            auto& box = instrumentBox[s];
+            box.getProperties().set ("big", play);
+            if (play)
+                box.setBounds (s == 0 ? 52 : baseWidth - 52 - 340, 100, 340, 68);
+            else
+                box.setBounds ((s == 0 ? 16 : 32 + panelW) + 130, pageTop + 9, 190, 28);
+            box.sendLookAndFeelChange();
+            const int x = s == 0 ? 60 : baseWidth - 60 - 320;
+            instrumentFacts[s].setBounds (x, 172, 320, 22);
+            instrumentInfo[s].setBounds (x, 196, 320, 60);
+            instrumentFacts[s].setVisible (play);
+            instrumentInfo[s].setVisible (play);
+            playOn[s].setBounds (s == 0 ? 56 : baseWidth - 270, 496, 80, 26);
+            playRef[s].setBounds (s == 0 ? 144 : baseWidth - 182, 496, 120, 26);
+            playOn[s].setVisible (play);
+            playRef[s].setVisible (play);
+        }
+        fitNames();
+        layoutBottom (pageTop + pageHeight + 10);
+    }
+
+    void paintModern (juce::Graphics& g)
+    {
+        paintTitle (g);
+        if (page != 0)
+            return;
+        const auto r = juce::Rectangle<float> (16.0f, (float) pageTop, (float) baseWidth - 32.0f, (float) pageHeight);
+        const bool dark = editor.processor.isDarkMode();
+        const auto left = dark ? theme.accentSoft : theme.accent.interpolatedWith (theme.panel, 0.18f);
+        const auto right = dark ? theme.panel : theme.accent.interpolatedWith (theme.panel, 0.88f);
+        g.setGradientFill (juce::ColourGradient (left, r.getX(), 0.0f, right, r.getRight(), 0.0f, false));
+        g.fillRoundedRectangle (r, 26.0f);
+    }
+
+    /** The big names are only as wide as their text, so the arrow sits beside it. */
+    void fitNames()
+    {
+        for (int s = 0; s < 2 && page == 0; ++s)
+        {
+            const int w = juce::jmin (420, juce::GlyphArrangement::getStringWidthInt (uiFont (52.0f), instrumentBox[s].getText()) + 60);
+            instrumentBox[s].setBounds (s == 0 ? 52 : baseWidth - 52 - w, 100, w, 68);
+        }
+    }
+
+    void refreshModern()
+    {
+        fitNames();
+        const bool hasExtras = processor.getSoundVersion() >= 1;
+        for (int s = 0; s < 2; ++s)
+        {
+            playOn[s].setToggleState (processor.isSlotOn (s), juce::dontSendNotification);
+            playOn[s].setEnabled (hasExtras);
+            playRef[s].setEnabled (hasExtras);
+        }
+        tradition.slider.setTooltip (traditionTip + "\n\n" + traditionInfo.getText());
+    }
+
+    void tickModern()
+    {
+        if (page == 0)
+        {
+            pad->setTheme (theme);
+            pad->repaint();
+        }
     }
 #endif
 
@@ -1330,6 +1598,16 @@ WindMorphEditor::~WindMorphEditor()
     tooltipWindow.reset();
     content.reset();
     setLookAndFeel (nullptr);
+}
+
+void WindMorphEditor::showPage (int page)
+{
+#if WM_VARIANT >= 5
+    content->setPage (page);
+    refreshFromProcessor();
+#else
+    juce::ignoreUnused (page);
+#endif
 }
 
 void WindMorphEditor::setDarkMode (bool dark)
