@@ -111,7 +111,7 @@ and adds:
 
 ## How to use
 
-Load the plugin in your DAW (see Getting the plugin under Deploy to download a build), then use the controls described below.
+Load the plugin in your DAW (see Getting the plugin under Deploy to download a build), then use the controls described below. For step-by-step operation of Photo Freq 3, see [SOP.md](SOP.md).
 
 ### Controls
 
