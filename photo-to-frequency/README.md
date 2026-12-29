@@ -109,6 +109,28 @@ and adds:
 - Opens patches saved by Photo Freq 2. Its own patches go in a
   `Photo Freq 3 Patches` folder in Documents by default.
 
+#### Photo Freq 3 1.0.0
+
+From here on Photo Freq 3 is updated in place with a 1.x.x number, shown at the
+top of its window. It keeps its name and IDs, so existing projects keep working.
+This version changes the interface only; the sound is the same. **Why the sound
+version:** each project now records which sound it was made with (sound version
+1), so a later change to the sound can leave it as it was.
+
+- **Selecting part of a new picture.** Drag anywhere on the picture to draw a
+  box. Before, a drag in the middle did nothing. You can also click the picture
+  and use the arrow keys to move the box, Shift and arrows to resize it, and
+  Home to select everything.
+- **Small screens.** The window can shrink to 60% of its full size, and
+  everything in it shrinks to fit. It opens small enough for the screen, and
+  its size is saved with the project.
+- **Play** goes back to "Play" when the sound ends by itself, as in One-Shot.
+- **Unused controls are dimmed**, with the reason in their tooltip. They can
+  still be turned.
+- **Errors** show in a white box starting with "Error:", including when an
+  unsupported file is dropped.
+- Controls have names for screen readers, and the text uses US spelling.
+
 ## How to use
 
 Load the plugin in your DAW (see Getting the plugin under Deploy to download a build), then use the controls described below. For step-by-step operation of Photo Freq 3, see [SOP.md](SOP.md).
@@ -133,7 +155,8 @@ Load the plugin in your DAW (see Getting the plugin under Deploy to download a b
 - **Threshold** - anything darker than this is silent.
 - **Invert** - dark plays, bright is silent.
 - **Tilt** - how much quieter the higher partials are.
-- **Colour Width** - how far colour moves sound left and right. 0 is mono.
+- **Stereo Width** - how far apart the partials are spread. 0 is mono. **Stereo
+  Source** chooses what places them. (Before Photo Freq 2: **Colour Width**.)
 - **Attack / Release**, **Gain**.
 
 The level is matched automatically so that the loudest moment of any picture

@@ -1070,6 +1070,94 @@ int main (int argc, char* argv[])
         }
     }
 
+   #if PTF_VARIANT >= 4
+    //==========================================================================
+    std::cout << "Freq 3: selection box, window size, Play button, inactive controls, errors" << std::endl;
+    {
+        std::unique_ptr<juce::AudioProcessor> base (createPluginFilter());
+        auto& p3 = dynamic_cast<PhotoToFrequencyProcessor&> (*base);
+        juce::Image grey (juce::Image::RGB, 600, 400, true);
+        grey.clear (grey.getBounds(), juce::Colours::grey);
+        p3.setImage (grey, "grey");
+
+        auto find = [] (juce::Component& parent, const juce::String& title) -> juce::Component*
+        {
+            for (auto* child : parent.getChildren())
+                if (child->getTitle() == title)
+                    return child;
+
+            return nullptr;
+        };
+        auto pictureIn = [] (juce::Component& parent) -> PictureView*
+        {
+            for (auto* child : parent.getChildren())
+                if (auto* view = dynamic_cast<PictureView*> (child))
+                    return view;
+
+            return nullptr;
+        };
+        auto param = [&] (const char* id) { return p3.apvts.getRawParameterValue (id)->load(); };
+
+        {
+            std::unique_ptr<juce::AudioProcessorEditor> editor (p3.createEditor());
+            auto* view = pictureIn (*editor);
+
+            // Drag across the middle of a freshly loaded picture.
+            const auto from = juce::Point<float> ((float) view->getWidth() * 0.25f, (float) view->getHeight() * 0.25f);
+            const auto to = juce::Point<float> ((float) view->getWidth() * 0.75f, (float) view->getHeight() * 0.75f);
+            auto event = [&] (juce::Point<float> at)
+            {
+                const auto now = juce::Time::getCurrentTime();
+                return juce::MouseEvent (juce::Desktop::getInstance().getMainMouseSource(), at, juce::ModifierKeys::leftButtonModifier,
+                                         1.0f, 0.0f, 0.0f, 0.0f, 0.0f, view, view, now, from, now, 1, true);
+            };
+            view->mouseDown (event (from));
+            view->mouseDrag (event (to));
+            view->mouseUp (event (to));
+            check (std::abs (param ("regionLeft") - 0.25f) < 0.01f && std::abs (param ("regionRight") - 0.75f) < 0.01f,
+                   "dragging in the middle of a whole picture draws a box");
+
+            view->keyPressed (juce::KeyPress (juce::KeyPress::rightKey));
+            check (std::abs (param ("regionLeft") - 0.27f) < 0.001f, "arrow key moves the box");
+            view->keyPressed (juce::KeyPress (juce::KeyPress::leftKey, juce::ModifierKeys::shiftModifier, 0));
+            check (std::abs (param ("regionRight") - param ("regionLeft") - 0.48f) < 0.001f, "Shift and arrow resizes it");
+            view->keyPressed (juce::KeyPress (juce::KeyPress::homeKey));
+            check (param ("regionLeft") <= 0.0f && param ("regionRight") >= 1.0f, "Home selects everything");
+
+            check (find (*editor, "Filter Attack") != nullptr && find (*editor, "Scan Time") != nullptr, "knobs have accessible names");
+            check (find (*editor, "Range")->getAlpha() < 1.0f, "Range is dimmed in Harmonic tuning");
+            check (find (*editor, "Stereo Width")->getAlpha() < 1.0f, "Stereo Width is dimmed for a grey picture on Colour");
+
+            editor->setSize (800, 560);
+            auto* shrunk = pictureIn (*editor);
+            bool allInside = true;
+
+            for (auto* child : editor->getChildren())
+                allInside = allInside && editor->getLocalBounds().contains (child->getBoundsInParent());
+
+            check (allInside && shrunk->getTransform().mat00 < 0.99f, "a small window shrinks the interface and keeps every control inside");
+        }
+
+        {
+            std::unique_ptr<juce::AudioProcessorEditor> editor (p3.createEditor());
+            check (editor->getWidth() == 800 && editor->getHeight() == 560, "window size is kept when reopened");
+        }
+
+        juce::MemoryBlock state;
+        p3.getStateInformation (state);
+        const auto tree = juce::ValueTree::readFromData (state.getData(), state.getSize());
+        check ((int) tree.getProperty ("soundVersion") == 1, "project saves its sound version");
+
+        setParam (p3, "loop", (float) EngineParams::oneShot);
+        setParam (p3, "scan", 0.2f);
+        p3.setPreviewHeld (true);
+        render (p3, {}, 2.0, 0.0);
+        check (! p3.isPreviewHeld(), "Play releases itself after a One-Shot scan");
+        p3.setPreviewHeld (true);
+        check (measure (render (p3, {}, 0.15, 0.0)).rmsL > 0.001f, "one more click plays again");
+    }
+   #endif
+
     //==========================================================================
     if (userImage != juce::File())
     {
@@ -1119,6 +1207,17 @@ int main (int argc, char* argv[])
                 juce::FileOutputStream pngStream (pngFile);
                 juce::PNGImageFormat png;
                 check (pngStream.openedOk() && png.writeImageToStream (snapshot, pngStream), "wrote " + pngFile.getFullPathName());
+
+               #if PTF_VARIANT >= 4
+                // A small window, showing the error for an unsupported file.
+                editor->setSize (860, 600);
+                dynamic_cast<juce::FileDragAndDropTarget&> (*editor).filesDropped ({ "/tmp/holiday.heic" }, 10, 10);
+                const auto small = editor->createComponentSnapshot (editor->getLocalBounds(), true, 2.0f);
+                const auto smallFile = outDir.getChildFile ("editor-small.png");
+                smallFile.deleteFile();
+                juce::FileOutputStream smallStream (smallFile);
+                check (smallStream.openedOk() && png.writeImageToStream (small, smallStream), "wrote " + smallFile.getFullPathName());
+               #endif
             }
         }
     }

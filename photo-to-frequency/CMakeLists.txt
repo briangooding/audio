@@ -33,7 +33,14 @@ endif()
 # (see Source/PluginConfig.h). Each has its own plugin code and bundle id, so a
 # host lists them as separate instruments.
 function(ptf_add_plugin target product_name plugin_code bundle_id variant)
+    # An optional sixth argument is the plugin's own version (Photo Freq 3 onwards, 1.x.x).
+    set(version_args)
+    if(ARGC GREATER 5)
+        set(version_args VERSION ${ARGV5})
+    endif()
+
     juce_add_plugin(${target}
+        ${version_args}
         PRODUCT_NAME              "${product_name}"
         COMPANY_NAME              "Photo To Frequency"
         BUNDLE_ID                 "${bundle_id}"
@@ -83,7 +90,7 @@ ptf_add_plugin(PhotoToFrequency      "Photo To Frequency"       Ptf1 "com.photot
 ptf_add_plugin(PhotoToFrequencySplit "Photo To Frequency Split" Ptf2 "com.phototofrequency.split"  1)
 ptf_add_plugin(PhotoFreq             "Photo Freq"               Ptf3 "com.phototofrequency.freq"   2)
 ptf_add_plugin(PhotoFreq2            "Photo Freq 2"             Ptf4 "com.phototofrequency.freq2"  3)
-ptf_add_plugin(PhotoFreq3            "Photo Freq 3"             Ptf5 "com.phototofrequency.freq3"  4)
+ptf_add_plugin(PhotoFreq3            "Photo Freq 3"             Ptf5 "com.phototofrequency.freq3"  4 1.0.0)
 
 if(PTF_BUILD_TESTS)
     # Loads a built .vst3 through JUCE's VST3 host, the way a DAW would.

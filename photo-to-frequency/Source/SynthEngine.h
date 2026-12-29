@@ -89,6 +89,9 @@ public:
 
     void noteOn (int noteId, float midiPitch, float velocity);
     void noteOff (int noteId);
+
+    /** True while a voice started with this id is still audible, release tail included. */
+    bool isNoteSounding (int noteId) const noexcept;
     void allNotesOff();
 
     /** Adds audio to left/right. The table may be null (renders nothing). */

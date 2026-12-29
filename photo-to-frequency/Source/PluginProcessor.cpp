@@ -6,6 +6,12 @@ namespace
     const juce::Identifier imageDataProperty ("imageData");
     const juce::Identifier imageNameProperty ("imageName");
     const juce::Identifier tooltipsProperty ("showTooltips");
+
+    // Photo Freq 3. The sound version lets a later, different sound leave old projects as they were.
+    const juce::Identifier soundVersionProperty ("soundVersion");
+    const juce::Identifier editorWidthProperty ("editorWidth"), editorHeightProperty ("editorHeight"),
+                           editorAspectProperty ("editorAspect");
+    constexpr int currentSoundVersion = 1;
     const juce::Identifier patchNameProperty ("patchName");
 }
 
@@ -378,6 +384,13 @@ void PhotoToFrequencyProcessor::processBlock (juce::AudioBuffer<float>& buffer, 
 
     midi.clear();
 
+    // Photo Freq 3: the preview can end by itself (One-Shot, or Sustain at 0), and Play should show that.
+    if (PluginConfig::isFreq3 && previewPlaying && ! engine.isNoteSounding (previewNoteId))
+    {
+        previewPlaying = false;
+        previewHeld.store (false);
+    }
+
     const float gain = juce::Decibels::decibelsToGain (params.gain->load());
     buffer.applyGainRamp (0, numSamples, lastGain, gain);
     lastGain = gain;
@@ -419,9 +432,13 @@ juce::ValueTree PhotoToFrequencyProcessor::createStateTree (bool forPatch)
         }
     }
 
-    // The Tooltips switch is a preference, not part of the sound.
+    if (PluginConfig::isFreq3 && ! state.hasProperty (soundVersionProperty))
+        state.setProperty (soundVersionProperty, currentSoundVersion, nullptr);
+
+    // The Tooltips switch and window size are preferences, not part of the sound.
     if (forPatch)
-        state.removeProperty (tooltipsProperty, nullptr);
+        for (auto& property : { tooltipsProperty, editorWidthProperty, editorHeightProperty, editorAspectProperty })
+            state.removeProperty (property, nullptr);
 
     return state;
 }
@@ -509,8 +526,28 @@ bool PhotoToFrequencyProcessor::loadPatch (const juce::File& file)
         return false;
 
     state.setProperty (tooltipsProperty, areTooltipsEnabled(), nullptr);
+
+    for (auto& property : { editorWidthProperty, editorHeightProperty, editorAspectProperty })
+        if (apvts.state.hasProperty (property))
+            state.setProperty (property, apvts.state.getProperty (property), nullptr);
+
     state.setProperty (patchNameProperty, file.getFileNameWithoutExtension(), nullptr);
     return applyStateTree (state);
+}
+
+//==============================================================================
+PhotoToFrequencyProcessor::EditorSize PhotoToFrequencyProcessor::getEditorSize() const
+{
+    return { apvts.state.getProperty (editorWidthProperty, 0),
+             apvts.state.getProperty (editorHeightProperty, 0),
+             (float) apvts.state.getProperty (editorAspectProperty, 0.0f) };
+}
+
+void PhotoToFrequencyProcessor::setEditorSize (EditorSize size)
+{
+    apvts.state.setProperty (editorWidthProperty, size.width, nullptr);
+    apvts.state.setProperty (editorHeightProperty, size.height, nullptr);
+    apvts.state.setProperty (editorAspectProperty, size.aspect, nullptr);
 }
 
 //==============================================================================
