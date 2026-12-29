@@ -512,6 +512,12 @@ Fixes only; every sound version plays exactly as before.
 - Switched-off controls are easier to read.
 - The `READ ME.txt` in the samples folder is up to date (an edited one is left alone).
 
+#### Wind Morph 1.6.2
+
+A sleeker window: a flat header, fine borders, slimmer knobs and sliders, and
+on/off switches in place of check boxes. The layout, both skins' colors and every
+sound version are as before.
+
 ## How to use
 
 ### Install and make your first sound

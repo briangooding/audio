@@ -126,16 +126,16 @@ namespace
 Theme Theme::creamsicle()
 {
     Theme t;
-    t.background = juce::Colour (0xfffff6ec);
-    t.header     = juce::Colour (0xffff9a3d);
-    t.panel      = juce::Colour (0xffffe6cb);
-    t.panelEdge  = juce::Colour (0xffeea064);
+    t.background = juce::Colour (0xfffbf5ee);
+    t.header     = juce::Colour (0xfffffaf4);
+    t.panel      = juce::Colour (0xfffffdfa);
+    t.panelEdge  = juce::Colour (0xffeadbca);
     t.accent     = juce::Colour (0xffff7a00);
     t.accentSoft = juce::Colour (0xffffc48a);
     t.text       = juce::Colours::black;
     t.dimText    = juce::Colour (0xff2e2116);
     t.knobBody   = juce::Colour (0xfffffdf8);
-    t.knobTrack  = juce::Colour (0xfff2cfac);
+    t.knobTrack  = juce::Colour (0xffefe0d0);
     t.field      = juce::Colours::white;
     t.fieldText  = juce::Colours::black;
     t.scopeLine  = juce::Colour (0xffe56500);
@@ -148,17 +148,17 @@ Theme Theme::creamsicle()
 Theme Theme::dark()
 {
     Theme t;
-    t.background = juce::Colour (0xff15110e);
-    t.header     = juce::Colour (0xff2a1f17);
-    t.panel      = juce::Colour (0xff221b16);
-    t.panelEdge  = juce::Colour (0xff4d3827);
+    t.background = juce::Colour (0xff121010);
+    t.header     = juce::Colour (0xff171413);
+    t.panel      = juce::Colour (0xff1c1918);
+    t.panelEdge  = juce::Colour (0xff332d29);
     t.accent     = juce::Colour (0xffff8a1f);
     t.accentSoft = juce::Colour (0xff7a4a20);
     t.text       = juce::Colour (0xfffff0e0);
     t.dimText    = juce::Colour (0xffd8c2aa);
-    t.knobBody   = juce::Colour (0xff302720);
-    t.knobTrack  = juce::Colour (0xff4a3a2e);
-    t.field      = juce::Colour (0xff2b231d);
+    t.knobBody   = juce::Colour (0xff292421);
+    t.knobTrack  = juce::Colour (0xff38312c);
+    t.field      = juce::Colour (0xff25211e);
     t.fieldText  = juce::Colour (0xfffff0e0);
     t.scopeLine  = juce::Colour (0xffff9a3d);
     t.scopeFill  = juce::Colour (0x33ff8a1f);
@@ -183,7 +183,7 @@ void WindLookAndFeel::apply (const Theme& th)
     setColour (juce::Slider::thumbColourId, t.accent);
     setColour (juce::ComboBox::backgroundColourId, t.field);
     setColour (juce::ComboBox::textColourId, t.fieldText);
-    setColour (juce::ComboBox::outlineColourId, t.text.withAlpha (0.55f));
+    setColour (juce::ComboBox::outlineColourId, t.text.withAlpha (0.18f));
     setColour (juce::ComboBox::arrowColourId, t.text);
     setColour (juce::PopupMenu::backgroundColourId, t.field);
     setColour (juce::PopupMenu::textColourId, t.fieldText);
@@ -199,16 +199,16 @@ void WindLookAndFeel::apply (const Theme& th)
     setColour (juce::ToggleButton::tickDisabledColourId, t.text.withAlpha (0.6f));
     setColour (juce::TooltipWindow::backgroundColourId, juce::Colours::black);
     setColour (juce::TooltipWindow::textColourId, juce::Colours::white);
-    setColour (juce::TooltipWindow::outlineColourId, t.accent);
+    setColour (juce::TooltipWindow::outlineColourId, juce::Colours::transparentBlack);
     setColour (juce::MidiKeyboardComponent::whiteNoteColourId, t.whiteKey);
     setColour (juce::MidiKeyboardComponent::blackNoteColourId, t.blackKey);
-    setColour (juce::MidiKeyboardComponent::keySeparatorLineColourId, t.text.withAlpha (0.35f));
+    setColour (juce::MidiKeyboardComponent::keySeparatorLineColourId, t.text.withAlpha (0.18f));
     setColour (juce::MidiKeyboardComponent::mouseOverKeyOverlayColourId, t.accent.withAlpha (0.35f));
     setColour (juce::MidiKeyboardComponent::keyDownOverlayColourId, t.accent);
     setColour (juce::MidiKeyboardComponent::textLabelColourId, juce::Colours::black);
     setColour (juce::MidiKeyboardComponent::upDownButtonBackgroundColourId, t.panel);
     setColour (juce::MidiKeyboardComponent::upDownButtonArrowColourId, t.text);
-    setColour (juce::MidiKeyboardComponent::shadowColourId, t.accent.withAlpha (0.25f));
+    setColour (juce::MidiKeyboardComponent::shadowColourId, juce::Colours::transparentBlack);
     setColour (juce::FileBrowserComponent::currentPathBoxBackgroundColourId, t.field);
     setColour (juce::FileBrowserComponent::filenameBoxBackgroundColourId, t.field);
 }
@@ -226,24 +226,28 @@ void WindLookAndFeel::drawRotarySlider (juce::Graphics& g, int x, int y, int w, 
     juce::Path track;
     track.addCentredArc (centre.x, centre.y, arcRadius, arcRadius, 0.0f, start, end, true);
     g.setColour (t.knobTrack);
-    g.strokePath (track, juce::PathStrokeType (4.5f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+    g.strokePath (track, juce::PathStrokeType (3.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
 
     const bool bipolar = s.getMinimum() < 0.0 && s.getMaximum() > 0.0;
     const float from = bipolar ? start + (float) s.valueToProportionOfLength (0.0) * (end - start) : start;
     juce::Path value;
     value.addCentredArc (centre.x, centre.y, arcRadius, arcRadius, 0.0f, juce::jmin (from, angle), juce::jmax (from, angle), true);
     g.setColour (s.isEnabled() ? t.accent : t.knobTrack);
-    g.strokePath (value, juce::PathStrokeType (4.5f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+    g.strokePath (value, juce::PathStrokeType (3.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
 
-    // Body and pointer.
-    const float bodyR = radius * 0.64f;
+    // Cap and pointer.
+    const float bodyR = radius * 0.66f;
+    const auto cap = juce::Rectangle<float> (bodyR * 2.0f, bodyR * 2.0f).withCentre (centre);
+    g.setColour (juce::Colours::black.withAlpha (0.10f));
+    g.fillEllipse (cap.translated (0.0f, 1.5f).expanded (0.5f));
     g.setColour (t.knobBody);
-    g.fillEllipse (centre.x - bodyR, centre.y - bodyR, bodyR * 2.0f, bodyR * 2.0f);
-    g.setColour (t.text);
-    g.drawEllipse (centre.x - bodyR, centre.y - bodyR, bodyR * 2.0f, bodyR * 2.0f, 1.4f);
+    g.fillEllipse (cap);
+    g.setColour (t.text.withAlpha (0.14f));
+    g.drawEllipse (cap, 1.0f);
 
+    g.setColour (t.text);
     juce::Path pointer;
-    pointer.addRoundedRectangle (-1.4f, -bodyR + 2.0f, 2.8f, bodyR * 0.62f, 1.4f);
+    pointer.addRoundedRectangle (-1.25f, -bodyR + 3.0f, 2.5f, bodyR * 0.48f, 1.25f);
     g.fillPath (pointer, juce::AffineTransform::rotation (angle).translated (centre));
 }
 
@@ -258,27 +262,71 @@ void WindLookAndFeel::drawLinearSlider (juce::Graphics& g, int x, int y, int w, 
 
     // The morph bar: a groove from A to B, filled to the knob.
     const float cy = (float) y + (float) h * 0.5f;
-    const auto groove = juce::Rectangle<float> ((float) x, cy - 5.0f, (float) w, 10.0f);
+    const auto groove = juce::Rectangle<float> ((float) x, cy - 3.0f, (float) w, 6.0f);
     g.setColour (t.knobTrack);
-    g.fillRoundedRectangle (groove, 5.0f);
+    g.fillRoundedRectangle (groove, 3.0f);
     g.setColour (t.accent);
-    g.fillRoundedRectangle (groove.withRight (pos), 5.0f);
-    g.setColour (t.text.withAlpha (0.6f));
-    g.drawRoundedRectangle (groove, 5.0f, 1.0f);
+    g.fillRoundedRectangle (groove.withRight (pos), 3.0f);
 
+    g.setColour (t.text.withAlpha (0.3f));
     for (int i = 1; i < 4; ++i)   // quarter marks
-    {
-        const float mx = (float) x + (float) w * (float) i / 4.0f;
-        g.fillRect (mx - 0.5f, cy + 8.0f, 1.0f, 5.0f);
-    }
+        g.fillEllipse ((float) x + (float) w * (float) i / 4.0f - 1.5f, cy + 8.0f, 3.0f, 3.0f);
 
-    const float r = 13.0f;
-    g.setColour (t.knobBody);
+    const float r = 11.0f;
+    g.setColour (juce::Colours::black.withAlpha (0.18f));
+    g.fillEllipse (pos - r, cy - r + 1.5f, r * 2.0f, r * 2.0f);
+    g.setColour (juce::Colours::white);
     g.fillEllipse (pos - r, cy - r, r * 2.0f, r * 2.0f);
     g.setColour (t.accent);
-    g.drawEllipse (pos - r, cy - r, r * 2.0f, r * 2.0f, 3.5f);
-    g.setColour (t.text);
-    g.drawEllipse (pos - r - 1.5f, cy - r - 1.5f, r * 2.0f + 3.0f, r * 2.0f + 3.0f, 1.2f);
+    g.drawEllipse (pos - r, cy - r, r * 2.0f, r * 2.0f, 2.5f);
+}
+
+void WindLookAndFeel::drawButtonBackground (juce::Graphics& g, juce::Button& b, const juce::Colour& fill, bool over, bool down)
+{
+    const auto r = b.getLocalBounds().toFloat().reduced (0.5f);
+    const float radius = juce::jmin (10.0f, r.getHeight() * 0.5f);
+    g.setColour (down ? fill.interpolatedWith (t.accent, 0.3f) : over ? fill.interpolatedWith (t.accent, 0.12f) : fill);
+    g.fillRoundedRectangle (r, radius);
+    g.setColour (over ? t.accent : t.text.withAlpha (0.18f));
+    g.drawRoundedRectangle (r, radius, 1.0f);
+}
+
+void WindLookAndFeel::drawToggleButton (juce::Graphics& g, juce::ToggleButton& b, bool over, bool)
+{
+    const float alpha = b.isEnabled() ? 1.0f : 0.6f;
+    const bool on = b.getToggleState();
+    const auto track = juce::Rectangle<float> (2.0f, ((float) b.getHeight() - 15.0f) * 0.5f, 27.0f, 15.0f);
+    g.setColour ((on ? t.accent : t.text.withAlpha (over ? 0.36f : 0.26f)).withMultipliedAlpha (alpha));
+    g.fillRoundedRectangle (track, 7.5f);
+    g.setColour (juce::Colours::white.withAlpha (alpha));
+    g.fillEllipse (on ? track.getRight() - 13.0f : track.getX() + 2.0f, track.getY() + 2.0f, 11.0f, 11.0f);
+
+    g.setColour (t.text.withMultipliedAlpha (alpha));
+    g.setFont (uiFont (13.0f));
+    g.drawFittedText (b.getButtonText(), b.getLocalBounds().withTrimmedLeft (35), juce::Justification::centredLeft, 1, 0.85f);
+}
+
+void WindLookAndFeel::drawComboBox (juce::Graphics& g, int w, int h, bool, int, int, int, int, juce::ComboBox& box)
+{
+    const auto r = juce::Rectangle<float> (0.0f, 0.0f, (float) w, (float) h).reduced (0.5f);
+    g.setColour (t.field);
+    g.fillRoundedRectangle (r, 9.0f);
+    g.setColour (box.isMouseOver (true) ? t.accent : t.text.withAlpha (0.18f));
+    g.drawRoundedRectangle (r, 9.0f, 1.0f);
+
+    const float cx = (float) w - 15.0f, cy = (float) h * 0.5f;
+    juce::Path chevron;
+    chevron.startNewSubPath (cx - 4.0f, cy - 2.0f);
+    chevron.lineTo (cx, cy + 2.0f);
+    chevron.lineTo (cx + 4.0f, cy - 2.0f);
+    g.setColour (t.text.withAlpha (0.7f));
+    g.strokePath (chevron, juce::PathStrokeType (1.6f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+}
+
+void WindLookAndFeel::positionComboBoxText (juce::ComboBox& box, juce::Label& label)
+{
+    label.setBounds (4, 1, box.getWidth() - 30, box.getHeight() - 2);
+    label.setFont (getComboBoxFont (box));
 }
 
 juce::Font WindLookAndFeel::getLabelFont (juce::Label& l)                 { return l.getFont(); }
@@ -319,7 +367,7 @@ void Scope::paint (juce::Graphics& g)
     const auto r = getLocalBounds().toFloat();
     g.setColour (theme.field);
     g.fillRoundedRectangle (r, 8.0f);
-    g.setColour (theme.text.withAlpha (0.55f));
+    g.setColour (theme.text.withAlpha (0.12f));
     g.drawRoundedRectangle (r.reduced (0.5f), 8.0f, 1.0f);
 
     processor.copyScope (samples.data(), (int) samples.size());
@@ -351,7 +399,7 @@ void Scope::paint (juce::Graphics& g)
     g.setColour (theme.scopeFill);
     g.fillPath (fill);
     g.setColour (theme.scopeLine);
-    g.strokePath (wave, juce::PathStrokeType (2.0f));
+    g.strokePath (wave, juce::PathStrokeType (1.6f));
 
     g.setColour (theme.dimText);
     g.setFont (uiFont (12.0f));
@@ -481,7 +529,7 @@ void SlotPanel::paint (juce::Graphics& g)
     g.setColour (theme.panel);
     g.fillRoundedRectangle (r, 12.0f);
     g.setColour (theme.panelEdge);
-    g.drawRoundedRectangle (r.reduced (0.75f), 12.0f, 1.5f);
+    g.drawRoundedRectangle (r.reduced (0.5f), 12.0f, 1.0f);
 
     // Row captions.
     g.setColour (theme.text);
@@ -503,7 +551,7 @@ void SlotPanel::paint (juce::Graphics& g)
     for (int i = 0; i < numRows; ++i)
     {
         g.drawText (captions[i], 16, rows[i], 200, 14, juce::Justification::centredLeft);
-        g.setColour (theme.panelEdge.withAlpha (0.6f));
+        g.setColour (theme.panelEdge.withAlpha (0.8f));
         g.fillRect (130, rows[i] + 7, getWidth() - 146, 1);
         g.setColour (theme.dimText);
     }
@@ -776,8 +824,8 @@ public:
             l->setColour (juce::Label::textColourId, th.text);
         keyboard.setMarkerColour (th.accent);
 #endif
-        title.setColour (juce::Label::textColourId, editor.processor.isDarkMode() ? th.accent : juce::Colours::black);
-        subtitle.setColour (juce::Label::textColourId, editor.processor.isDarkMode() ? th.text : juce::Colours::black);
+        title.setColour (juce::Label::textColourId, th.text);
+        subtitle.setColour (juce::Label::textColourId, th.dimText);
         scope.setTheme (th);
         slotA.setTheme (th);
         slotB.setTheme (th);
@@ -955,22 +1003,12 @@ public:
     {
         g.fillAll (theme.background);
 
-        // Header band.
+        // Header band: flat, with a fine accent line under it.
         auto header = getLocalBounds().removeFromTop (64).toFloat();
-        if (editor.processor.isDarkMode())
-        {
-            g.setColour (theme.header);
-            g.fillRect (header);
-            g.setColour (theme.accent);
-            g.fillRect (header.removeFromBottom (3.0f));
-        }
-        else
-        {
-            g.setGradientFill (juce::ColourGradient (juce::Colour (0xffff8a1f), 0.0f, 0.0f, juce::Colour (0xffffc07a), header.getRight(), 0.0f, false));
-            g.fillRect (header);
-            g.setColour (juce::Colours::black.withAlpha (0.8f));
-            g.fillRect (header.removeFromBottom (2.0f));
-        }
+        g.setColour (theme.header);
+        g.fillRect (header);
+        g.setColour (theme.accent);
+        g.fillRect (header.removeFromBottom (2.0f));
 
         // Instrument cards and performance panel.
         for (const auto& card : { cardA, cardB, perfArea })
@@ -978,7 +1016,7 @@ public:
             g.setColour (theme.panel);
             g.fillRoundedRectangle (card.toFloat(), 12.0f);
             g.setColour (theme.panelEdge);
-            g.drawRoundedRectangle (card.toFloat().reduced (0.75f), 12.0f, 1.5f);
+            g.drawRoundedRectangle (card.toFloat().reduced (0.5f), 12.0f, 1.0f);
         }
 
         // A and B badges.
@@ -989,7 +1027,6 @@ public:
             g.setColour (theme.accent);
             g.fillEllipse (badge);
             g.setColour (juce::Colours::black);
-            g.drawEllipse (badge, 1.5f);
             g.setFont (uiFont (17.0f, true));
             g.drawText (s == 0 ? "A" : "B", badge, juce::Justification::centred);
         }
