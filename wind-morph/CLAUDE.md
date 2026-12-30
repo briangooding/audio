@@ -90,5 +90,9 @@ The next sound change is **Wind Morph 1.10.0** (sound 1.10), in the same plugin.
 - **Use the Stage interface** (branch `br/wind-morph-stage`: a Play page with a morph and vibrato pad, and a Shape page with the knobs)
   as Wind Morph's window from the next build on. Bring over its editor and tests only. Leave out its test name (`Wind Morph Stage`), plugin code
   `WmSt`, bundle ID, version 1.6.3, workflow changes and the `STAGE TEST` label in the header: the plugin stays `Wind Morph`, `Wmp1`, `com.windmorph.plugin`.
+- **The Stage pad's up/down controls breath, not vibrato** (the branch has it on `a_vibDepth` / `b_vibDepth`; relabel "More vibrato" / "Less vibrato").
+- **Sound 1.10 is written and measured, waiting for the user to approve the before/after audio** (branch `br/wind-morph-1.10-sound`, engine only):
+  eight instruments fitted to the Iowa pp, mf and ff scales (even harmonics, body tone, darker soft notes, vibrato). It still needs the plugin
+  wiring, tests, README, CompatCheck and the Stage window before release as 1.10.0.
 - **No new Wind Morph build until the DSP improvements are agreed with the user.** Both go out together. A push that changes `wind-morph/` starts
   a build, so put `[skip ci]` in the message of a commit that only changes notes, and remove this section once that build is out.
