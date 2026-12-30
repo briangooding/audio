@@ -322,10 +322,18 @@ const Radiation* findRadiation (const std::string& name, int soundVersion)
         r.lpHz = lpHz; r.lpQ = lpQ;
         return r;
     };
-    struct Entry { const char* name; Radiation r; float trimLow; std::array<float, 8> trimDb; int since = 4; float even = 0.0f, breathDb = -200.0f; bool voiced = false; float evenHigh = 0.0f; };
+    struct Entry { const char* name; Radiation r; float trimLow; std::array<float, 8> trimDb; int since = 4; float even = 0.0f, breathDb = -200.0f; bool voiced = false; float evenHigh = 0.0f; float openBore = 0.0f, jetDrive = 3.0f, jetOffset = 0.3f; };
     // Then the loudness trim: the first note it was measured at and the dB every 6 semitones up.
     //                                  high-pass    peak 1                 peak 2                 peak 3                 low-pass
     static const std::vector<Entry> table {
+        // Sound 1.10: open pipes (last three numbers: open, how hard the jet is driven, how far off centre), refitted
+        // to recordings. Dizi: two players, the buzz from the one whose dimo is heard. Bansuri, Xiao and Shakuhachi
+        // need no filter: the pipe alone was as close on notes the filter wasn't fitted to. Comment: harmonic error (dB), 1.9 -> 1.10.
+        { "Dizi",        make (  20, 1.00f,  360,   -5.8f, 0.59f, 1240,    6.1f, 1.50f, 2200,  -11.5f, 1.50f,  3500, 0.90f), 67, { 1.7f, 1.7f, 0.6f, 0.8f, -2.4f, -1.5f, -1.5f, -1.5f }, 10, 0.0f, -200.0f, false, 0.0f, 1.0f, 1.12f, 0.6f },   // 10.3 -> 9.1, second player 15.4 -> 8.2
+        { "Bansuri",     make (  20, 0.50f,  500,    0.0f, 1.00f, 1500,    0.0f, 1.00f, 4000,    0.0f, 1.00f, 18000, 0.70f), 57, { 2.4f, 2.1f, 0.9f, 0.6f, 0.3f, 0.4f, 0.4f, 0.4f }, 10, 0.0f, -200.0f, false, 0.0f, 1.0f, 1.12f, 0.3f },   // 5.9 -> 3.6
+        { "Ney",         make (  60, 0.50f,  202,   -7.1f, 1.28f, 1374,   -6.8f, 0.50f, 8000,    9.0f, 0.77f, 13812, 0.90f), 55, { -0.4f, 0.0f, -0.5f, -0.1f, -0.2f, 0.5f, 0.5f, 0.5f }, 10, 0.0f, -200.0f, false, 0.0f, 1.0f, 1.12f, 0.6f },   // 4.9 -> 3.3
+        { "Shakuhachi",  make (  20, 0.50f,  500,    0.0f, 1.00f, 1500,    0.0f, 1.00f, 4000,    0.0f, 1.00f, 18000, 0.70f), 62, { 4.9f, 3.0f, 1.0f, 1.0f, 0.8f, 0.8f, 0.8f, 0.8f }, 10, 0.0f, -200.0f, false, 0.0f, 1.0f, 1.12f, 0.3f },   // 7.1 -> 4.4
+        { "Xiao",        make (  20, 0.50f,  500,    0.0f, 1.00f, 1500,    0.0f, 1.00f, 4000,    0.0f, 1.00f, 18000, 0.70f), 55, { 1.4f, 0.6f, -0.8f, -0.7f, -0.7f, -0.8f, -0.8f, -0.8f }, 10, 0.0f, -200.0f, false, 0.0f, 1.0f, 1.90f, 0.9f },   // 5.6 -> 3.6
         // Sound 1.9: the same filters, trimmed again now that the cones' even harmonics sound
         // (a newer sound's entry comes before an older one's).
         { "Oboe",        make (  69, 0.50f,  287, -18.0f, 0.40f, 1269,  13.4f, 0.63f, 4564,  17.7f, 0.40f, 12337, 1.20f), 58, { -6.2f, -4.9f, -4.8f, -2.1f, 0.3f, -0.0f, 0.1f, 0.1f }, 9 },
@@ -375,6 +383,9 @@ const Radiation* findRadiation (const std::string& name, int soundVersion)
             r.breathDb = e.breathDb;
             r.voiced = e.voiced;
             r.evenHigh = e.evenHigh;
+            r.openBore = e.openBore;
+            r.jetDrive = e.jetDrive;
+            r.jetOffset = e.jetOffset;
             v.push_back (r);
         }
         return v;

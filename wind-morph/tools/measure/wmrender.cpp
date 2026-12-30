@@ -2,6 +2,7 @@
 // Renders each note through the Wind Morph engine, dry, 48 kHz, float32 mono, playing as sound 1.3
 // (Wind Morph 4). WM_MEASURED=1 adds the measured radiation of sound WM_SOUND (default: the newest).
 // WM_LIVING=1 adds sound 1.6's playing. WM_TONGUED=1 adds sound 1.7's quicker attacks (WM_POISED=1 too: sound 1.8's).
+// WM_OPEN=1 turns on everything up to sound 1.10 (open-pipe Eastern flutes); WM_JET="drive,offset" tries a jet, WM_TENSION=0..1 the dimo.
 // WM_RAD="hp,hpQ,f1,g1,q1,f2,g2,q2,f3,g3,q3,lp,lpQ,even,breathDb" tries a radiation instead (no trim),
 // for fitting one.
 // notes back to back, each <seconds> long including a 0.4 s release.
@@ -48,12 +49,22 @@ int main (int argc, char** argv)
         trial.lpHz = v[11]; trial.lpQ = v[12]; trial.even = v[13]; trial.breathDb = count > 14 ? v[14] : -200.0f;
         rad = &trial;
     }
-    const bool measured = getenv ("WM_MEASURED") != nullptr || getenv ("WM_RAD") != nullptr;
+    const bool open = getenv ("WM_OPEN") != nullptr;
+    if (const char* jet = getenv ("WM_JET"); jet != nullptr && rad != nullptr)
+    {
+        if (rad != &trial) { trial = *rad; rad = &trial; }
+        trial.openBore = 1.0f;
+        trial.jetDrive = (float) atof (jet);
+        if (const char* q = strchr (jet, ',')) trial.jetOffset = (float) atof (q + 1);
+    }
+    const bool measured = open || getenv ("WM_MEASURED") != nullptr || getenv ("WM_RAD") != nullptr;
     FILE* f = fopen (argv[4], "wb");
     for (int n : notes)
     {
         WindEngine e; e.prepare (sr);
         PerformanceParams perf; perf.enhanced = true; perf.eastern = true; perf.drone = 0.0f; perf.measured = measured; perf.living = getenv ("WM_LIVING") != nullptr; perf.tongued = getenv ("WM_TONGUED") != nullptr; perf.poised = getenv ("WM_POISED") != nullptr; perf.dynamics = getenv ("WM_DYNAMICS") != nullptr;
+        if (open) perf.living = perf.tongued = perf.poised = perf.dynamics = perf.openPipe = true;
+        if (getenv ("WM_TENSION")) perf.membraneTension = (float) atof (getenv ("WM_TENSION"));
         e.setInstruments (p, p); e.setPerformance (perf);
         e.setTraditions (findTradition (def.name), findTradition (def.name)); e.setRadiations (rad, rad);
         e.reset();

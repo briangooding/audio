@@ -27,6 +27,7 @@ namespace wm
 
 enum class Exciter { jet = 0, reed = 1, lips = 2 };
 constexpr int numExciters = 3;
+constexpr int numWaveguides = 4;   // one per exciter, and the open pipe of sound 1.10's Eastern flutes
 
 /** One instrument, in the units the interface shows. */
 struct InstrumentParams
@@ -108,6 +109,15 @@ struct PerformanceParams
         brighter on every instrument, and a conical bore sounds its even
         harmonics fully. Off, the sound is exactly 1.7's. */
     bool  dynamics      = false;
+
+    /** Sound 1.10: the Eastern flutes are open pipes, which sound even and odd
+        harmonics alike (before, the jet's tube reflected like a closed one and
+        favored the odd ones), and the dizi's membrane is part of that pipe's wall:
+        a stiffening oscillator that the pressure at its hole drives and that
+        pushes back on the air. Only instruments whose Radiation says `openBore`
+        use it (and only with `living`). Off, the sound is exactly 1.9's. */
+    bool  openPipe      = false;
+    float membraneTension = 0.5f;  // 0..1 how tightly the dimo is stretched
 };
 
 //==============================================================================
@@ -167,6 +177,11 @@ struct Radiation
     // holes stop cancelling them. 0 = none.
     float evenHigh = 0.0f;
 
+    // Sound 1.10: 1 for a flute whose bore is open at both ends (WindVoice::tickOpen),
+    // how hard its jet is driven past the point where it just speaks (more = brighter),
+    // and how far off the edge's centre it blows (more = stronger even harmonics).
+    float openBore = 0.0f, jetDrive = 3.0f, jetOffset = 0.3f;
+
     // Sound 1.6: true for a profile worked out from how the instrument is built,
     // for want of clean recordings; false for one fitted to recordings.
     bool voiced = false;
@@ -225,6 +240,15 @@ namespace dsp
 
         /** The sample written `delay` samples ago (delay >= 1). */
         float read (float delay) const noexcept;
+
+        /** Adds to the wave already travelling, `delay` samples in (delay >= 1). */
+        void add (float delay, float x) noexcept
+        {
+            const int i = (int) delay;
+            const float f = delay - (float) i;
+            buffer[(size_t) ((writePos - i + 1) & mask)] += x * (1.0f - f);
+            buffer[(size_t) ((writePos - i) & mask)]     += x * f;
+        }
 
     private:
         std::vector<float> buffer;
@@ -305,6 +329,9 @@ struct ControlFrame
 
     // Wind Morph 5: each slot's measured radiation, or null (none measured, or off).
     std::array<const Radiation*, 2> radiation {};
+
+    // Sound 1.10: how much of the jet's sound is an open pipe (0..1), and that pipe's jet.
+    float open = 0.0f, jetDrive = 3.0f, jetOffset = 0.3f;
 };
 
 /** Keeps a waveguide in tune the way a player does by ear: it measures the
@@ -377,7 +404,7 @@ public:
     /** Adds this voice's output to `out`. `tuning` is the engine's per-note
         memory of each model's correction, in cents [exciter][note]. */
     void render (float* out, int numSamples, const ControlFrame&,
-                 std::array<std::array<float, 128>, numExciters>& tuning) noexcept;
+                 std::array<std::array<float, 128>, numWaveguides>& tuning) noexcept;
 
     bool isActive() const noexcept              { return active; }
     bool isGateOn() const noexcept              { return gate; }
@@ -390,7 +417,7 @@ public:
 
 private:
     // The three waveguides, one per exciter.
-    enum Model { jetModel = 0, reedModel = 1, lipModel = 2, numModels = 3 };
+    enum Model { jetModel = 0, reedModel = 1, lipModel = 2, openModel = 3, numModels = numWaveguides };
 
     void updateCoefficients (const ControlFrame&) noexcept;
     void startTongue (const ControlFrame&) noexcept;
@@ -399,6 +426,8 @@ private:
     float readTube (const dsp::Delay&, float delay, float oldDelay) const noexcept;
     float holdLevel (Model, float) noexcept;
     float tickJet (float pressure) noexcept;
+    float tickOpen (float pressure) noexcept;
+    float tickMembrane() noexcept;
     float tickReed (float pressure) noexcept;
     float tickLips (float pressure) noexcept;
     float modelFreq (int model) const noexcept
@@ -541,7 +570,7 @@ private:
     // Sound 1.8: steadier starts.
     bool poised = false;
     bool settling = false;                                       // the remembered tuning is still coming in
-    std::array<float, numModels> tuneIn { 1.0f, 1.0f, 1.0f };    // how much of it is in use, 0..1
+    std::array<float, numModels> tuneIn { 1.0f, 1.0f, 1.0f, 1.0f };    // how much of it is in use, 0..1
     float rampFrom = 0.0f, rampScale = 1.0f;                     // the breath at which the exciter starts to move
     float calm = 0.0f;                                           // how much steadier the breath is while it does
     float lipMove = 0.0f;                                        // the lips' movement, which leads the pitch's phase a little
@@ -553,6 +582,27 @@ private:
     // Sound 1.9: how the breath shapes the level and brightness.
     float breathGain = 1.0f, highGain = 1.0f, breathLow = 0.0f, breathPole = 0.0f;
     std::array<dsp::Biquad, 2> evenHP;                                          // for Radiation::evenHigh
+
+    // Sound 1.10: the open pipe, and the membrane over a hole in its wall.
+    dsp::Delay openBore, openJet;
+    dsp::OnePoleLP openLoss, jetLag1, jetLag2, octaveLag1, octaveLag2, openAir;
+    dsp::DCBlock openDC;
+    float openLen = 100.0f, openJetLen = 50.0f, oldOpen = 0.0f, oldOpenJet = 0.0f;
+    float openGain = 0.9f, openSlope = 1.0f, openOffset = 0.0f, openRest = 0.0f, openKick = 0.0f;
+    float octaveLen = 25.0f, overblow = 0.0f, octaveGain = 0.0f;
+    float wake = 0.0f, wakePhase = 0.0f;                 // starts a pipe that should be sounding and isn't (a morph into it, a slow swell)
+              // blown very hard, the jet crosses twice as fast and the pipe jumps to its octave
+    struct Membrane
+    {
+        bool on = false;
+        float x = 0.0f, last = 0.0f, drive = 0.0f;       // displacement now and one step ago, and the pressure then
+        float a = 0.0f, b = 0.0f, stiff = 0.0f;          // the oscillator's step (updateCoefficients)
+        float place = 10.0f;                             // samples from the mouth hole to its hole
+        int steps = 2;
+        float tension = 0.5f;
+    } dimoSkin;
+    bool coupledSkin = false;                            // membraneBP is set for it
+    float dimoSound = 0.0f;
 
     float halfSmooth = 0.0f, tuneSmooth = 0.0f, airFollow = 0.0f, dronePhase = 0.0f, droneEnv = 0.0f;
 };
@@ -614,7 +664,7 @@ private:
     WindVoice* findVoiceFor (int note);
 
     std::array<WindVoice, maxVoices> voices;
-    std::array<std::array<float, 128>, numExciters> tuning {};   // learned corrections, cents
+    std::array<std::array<float, 128>, numWaveguides> tuning {};   // learned corrections, cents
     InstrumentParams instA, instB;
     PerformanceParams perf;
     double sr = 48000.0;

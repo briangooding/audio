@@ -1,4 +1,4 @@
-"""Fetches the Eastern instrument recordings used for sound 1.5 from Freesound
+"""Fetches the Eastern instrument recordings used for sounds 1.5 and 1.10 from Freesound
 (previews, 128 kbps MP3: an API key is needed for the originals) into
 refs/fs/<Instrument>/<id>.mp3, with refs/fs/manifest.json listing user,
 license and page. Only CC0 and CC BY recordings of plain, dry playing.
@@ -14,6 +14,10 @@ SOUNDS = [  # instrument, Freesound user, sound id, license
     ('Dizi', 'Hypnotriod', '384961', 'CC0'),
     ('Dizi', 'Hypnotriod', '384951', 'CC0'),
     ('Dizi', 'Hypnotriod', '384952', 'CC0'),
+    ('DiziC', 'CarlosCarty', '339341', 'CC0'),   # a second player, whose dimo is heard: sound 1.10
+    ('DiziC', 'CarlosCarty', '427849', 'CC BY 4.0'),
+    ('DiziC', 'CarlosCarty', '429050', 'CC BY 4.0'),
+    ('DiziC', 'CarlosCarty', '429053', 'CC BY 4.0'),
     ('Bansuri', 'sankalp', '179693', 'CC BY 4.0'),
     ('Bansuri', 'sankalp', '179694', 'CC BY 4.0'),
     ('Bansuri', 'sankalp', '179696', 'CC BY 4.0'),

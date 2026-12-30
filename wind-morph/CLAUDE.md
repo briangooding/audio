@@ -80,15 +80,14 @@ patch format, saved-state type or sound):
   after the waveguides (`breathLoudness`, `breathShine`; velocity 0.8 keeps 1.8's level). Cones read the bore at its full length
   (`reedFullGain`), with a lower low cut (`reedDC`) and a firmer start (`reedTongue`). `Radiation::evenHigh` gives the clarinet high even harmonics. `findRadiation` has `since = 9` entries (the same filters,
   new trims) **before** the older ones: the first match wins. All set by hand; never call them measured. No new parameters.
+- **Wind Morph 1.10.0** (still `WM_VARIANT 5`): sound 1.10, behind `PerformanceParams::openPipe` and `Radiation::openBore`. Dizi, xiao, shakuhachi,
+  bansuri and ney run a fourth waveguide (`WindVoice::tickOpen`, `openModel`): a non-inverting loop one period long, a tanh jet with an offset, and two
+  one-pole lags in the jet (without them the even harmonics vanish). The dimo (`tickMembrane`) is a stiffening oscillator coupled to the bore; new
+  parameter `dimoTension` ("Dimo Tension", default 0.5, last in the layout). `findRadiation` has `since = 10` entries first. Every other instrument is
+  bit-identical to 1.9. An open pipe does not start by itself: the tongue starts it, and `wake` does when a held note morphs into it or the breath rises slowly. The jets and the dizi's and ney's filters were fitted to recordings (`tools/measure/fit_open.py`); the membrane, tonguing, noise and overblow constants were set by hand
+  against measurements. Keep `skinDamping` above about 0.12: below it the membrane turns to noise. The window is the Stage layout (Play and Shape pages).
 - **`reference-samples/`** ship in the download, not inside the plugin. Only CC0 or CC BY recordings, with credit in
   `CREDITS.md` (written by `make_reference.py`). Never Pianobook samples: its license forbids sharing or re-synthesis.
 
-The next sound change is **Wind Morph 1.10.0** (sound 1.10), in the same plugin.
-
-**Decided by the user (2026-12-30), for the next build:**
-
-- **Use the Stage interface** (branch `br/wind-morph-stage`: a Play page with a morph and vibrato pad, and a Shape page with the knobs)
-  as Wind Morph's window from the next build on. Bring over its editor and tests only. Leave out its test name (`Wind Morph Stage`), plugin code
-  `WmSt`, bundle ID, version 1.6.3, workflow changes and the `STAGE TEST` label in the header: the plugin stays `Wind Morph`, `Wmp1`, `com.windmorph.plugin`.
-- **No new Wind Morph build until the DSP improvements are agreed with the user.** Both go out together. A push that changes `wind-morph/` starts
-  a build, so put `[skip ci]` in the message of a commit that only changes notes, and remove this section once that build is out.
+The next sound change is **Wind Morph 1.11.0** (sound 1.11), in the same plugin. Offered to the user after 1.10, not yet agreed: suggestions 3 and 4 (1.11.0)
+and 5 (1.12.0) from the 2026-12-30 list.

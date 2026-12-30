@@ -20,7 +20,8 @@ namespace
         const juce::String morph = "morph", wheel = "morphWheel", mode = "playMode", glide = "glide",
                            source = "breathSource", velocity = "velocitySens", bend = "bendRange",
                            verbMix = "reverbMix", verbSize = "reverbSize", gain = "gain",
-                           tradition = "tradition", tuning = "tuning", tonic = "tonic", drone = "drone", range = "range";
+                           tradition = "tradition", tuning = "tuning", tonic = "tonic", drone = "drone", range = "range",
+                           dimoTension = "dimoTension";
     }
 
     /** Interface preferences that new instances start with: the last choice made in any instance. */
@@ -191,6 +192,9 @@ juce::AudioProcessorValueTreeState::ParameterLayout WindMorphProcessor::createPa
     for (int slot = 0; slot < 2; ++slot)
         layout.add (std::make_unique<juce::AudioParameterBool> (juce::ParameterID (slotPrefix (slot) + "refAttack", 6),
                                                                 juce::String (slot == 0 ? "A " : "B ") + "Model Attacks", false));
+    // Sound 1.10: how tightly the dizi's membrane is stretched. 50% is the tension fitted to the recordings.
+    layout.add (std::make_unique<juce::AudioParameterFloat> (juce::ParameterID (id::dimoTension, 10), "Dimo Tension",
+                                                             juce::NormalisableRange<float> (0.0f, 1.0f), 0.5f, percent));
 #endif
     return layout;
 }
@@ -235,6 +239,7 @@ WindMorphProcessor::WindMorphProcessor()
 #if WM_VARIANT >= 5
     for (int slot = 0; slot < 2; ++slot)
         refAttackParam[(size_t) slot] = apvts.getRawParameterValue (slotPrefix (slot) + "refAttack");
+    dimoTensionParam = apvts.getRawParameterValue (id::dimoTension);
 #endif
 
     // A new instance opens on the first factory patch, in the skin last chosen.
@@ -446,6 +451,7 @@ void WindMorphProcessor::applyPatchTree (const juce::ValueTree& patch)
     // Nor one from before 1.6.0 of this.
     setParam ("a_refAttack", 0.0f);
     setParam ("b_refAttack", 0.0f);
+    setParam (id::dimoTension, 0.5f);   // nor one from before 1.10.0 of this
 #endif
     for (const auto& v : patch)
         if (v.hasType ("PARAM"))
@@ -735,6 +741,10 @@ void WindMorphProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::M
     perf.tongued = sound >= 7;
     perf.poised = sound >= 8;
     perf.dynamics = sound >= 9;
+#if WM_VARIANT >= 5
+    perf.openPipe = sound >= 10;
+    perf.membraneTension = dimoTensionParam->load();
+#endif
     engine.setPerformance (perf);
     engine.setInstruments (readSlot (0), readSlot (1));
 

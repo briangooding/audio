@@ -11,7 +11,7 @@ N/A: offline tools, nothing is published.
 - `segments.py`: finds the notes held steadily for at least 0.4 s in a phrase (a YIN pitch tracker), so a
   melody can be measured like single notes.
 - `wmrender.cpp`: renders notes from the model, dry, at 48 kHz. `WM_MEASURED=1` turns on the measured
-  radiation (`WM_SOUND=4` for sound 1.4's); `WM_LIVING=1` adds sound 1.6's playing; `WM_TONGUED=1` adds sound 1.7's quicker attacks (with `WM_POISED=1`, sound 1.8's); `WM_DYNAMICS=1` as well (with `WM_SOUND=9`) adds sound 1.9's dynamics and reeds; `WM_RAD=...` tries a radiation before it goes in the table.
+  radiation (`WM_SOUND=4` for sound 1.4's); `WM_LIVING=1` adds sound 1.6's playing; `WM_TONGUED=1` adds sound 1.7's quicker attacks (with `WM_POISED=1`, sound 1.8's); `WM_DYNAMICS=1` as well (with `WM_SOUND=9`) adds sound 1.9's dynamics and reeds; `WM_OPEN=1` turns on everything up to sound 1.10's open pipes (`WM_JET=drive,offset` tries a jet, `WM_TENSION=0..1` the dimo); `WM_RAD=...` tries a radiation before it goes in the table.
 - `features.py`: the measurements, the same for a recording and the model: harmonic balance,
   brightness (centroid), odd/even balance, breath noise, attack time, and a combined distance.
 - `compare.py` / `summary.py`: the model against every recording, note by note / as one number per instrument.
@@ -23,6 +23,7 @@ N/A: offline tools, nothing is published.
   Needs a Freesound API key. Never add Pianobook samples: its license forbids sharing or re-synthesizing them.
 - `fit_east.py`: the Eastern instruments in one go: even harmonics and breath (grid search), then the filter,
   each judged on notes it wasn't fitted to; the filter is dropped where it doesn't help.
+- `fit_open.py`: sound 1.10's open-pipe flutes: the jet's two settings, then a filter, judged on held-out notes.
 ## How to use
 Build the renderer, fetch the recordings, then compare and fit (each script prints its results):
 
@@ -34,6 +35,7 @@ Build the renderer, fetch the recordings, then compare and fit (each script prin
     python3 fetch_freesound.py
     python3 fit_east.py                      # writes east_fit.json
     WM_MEASURED=1 python3 trim.py Dizi Ney   # after copying the fit into the table
+    python3 fit_open.py                      # sound 1.10's flutes
 
 Copy the printed numbers into `findRadiation` in `Source/Instruments.cpp` (a sound change: a new sound version, gated with `since`).
 ## Run locally

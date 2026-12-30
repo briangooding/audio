@@ -40,6 +40,13 @@ namespace
         return (float) (phase / w);
     }
 
+    /** Its gain there. */
+    float onePoleGain (float pole, double sr, double hz) noexcept
+    {
+        const double c = std::cos (2.0 * (double) pi * hz / sr), a = (double) pole;
+        return (float) ((1.0 - a) / std::sqrt (1.0 - 2.0 * a * c + a * a));
+    }
+
     // Output levels of the three waveguides differ a lot; these bring a typical
     // note of each to about the same loudness (measured by the render test).
     constexpr float jetNorm = 0.21f, reedNorm = 0.75f, lipNorm = 1.1f;
@@ -64,6 +71,27 @@ namespace
     // The highest peak in the bore for each unit of breath. A settled note stays below
     // it on every instrument, so only a roar, a crack or a collision ever reaches it.
     constexpr float jetCeiling = 2.2f, cylinderCeiling = 0.78f, coneCeiling = 1.05f, lipCeiling = 0.41f;
+
+    // Sound 1.10: the open pipe and the dimo.
+    constexpr float openNorm = 0.36f;        // brings it to the level of the jet it replaces
+    constexpr float openPush = 0.12f;        // how much each swing of the jet adds to the wave
+    constexpr float openAirHz = 1000.0f;     // a jet's turbulence is dark: its breath noise falls above this
+    constexpr float openAirGain = 11.0f;
+    constexpr float openHissHz = 2600.0f, openHiss = 0.25f;   // the air heard directly: lower and softer than the old jet's
+    constexpr float openTongue = 3.0f;       // how far the jet is moved to start a note
+    constexpr float openTone = 0.9f;         // a held note's fundamental (RMS in the bore) for each unit of breath
+    constexpr float openCeiling = 2.4f;
+    constexpr float skinHz = 3500.0f;        // the unstretched membrane's resonance; it rises as it swings
+    constexpr float skinDamping = 0.15f;
+    constexpr float skinStiffening = 3.0f;
+    constexpr float skinSlack = 0.35f;       // wrinkles: it rests off its centre
+    constexpr float skinSnap = 30.0f;        // ... and pulls tight when it swings outward past them
+    constexpr float skinRing = 5500.0f;      // where it is heard best (Hz), and how narrowly
+    constexpr float skinRingQ = 2.4f;
+    constexpr float skinLoad = 0.02f;        // how much its movement takes from the pipe
+    constexpr float skinSeconds = 0.00032f;  // the time sound takes from the mouth hole to the membrane's (about 11 cm)
+    constexpr float skinLevel = 4.2f;
+    constexpr float skinTilt = 0.098f;       // it is heard less on higher notes, by this much (log) each semitone
 
     float smoothStep (float x) noexcept                 { return x * x * (3.0f - 2.0f * x); }
     float softStart (float attackMs, float fullMs) noexcept { return clamp01 (fullMs / std::max (1.0f, attackMs)); }   // 1 for a quick attack, towards 0 for a slow one
@@ -310,6 +338,8 @@ void WindVoice::prepare (double sampleRate, uint32_t seed)
     jetDelay.setMaxSamples (maxLen);
     reedBore.setMaxSamples (maxLen);
     lipBore.setMaxSamples (maxLen);
+    openBore.setMaxSamples (maxLen);
+    openJet.setMaxSamples (maxLen);
 
     for (auto& t : intonation)
         t.prepare (sr);
@@ -325,6 +355,8 @@ void WindVoice::prepare (double sampleRate, uint32_t seed)
     outDC.r  = (float) std::exp (-2.0 * (double) pi * 12.0 / sr);
     jetDC.r  = (float) std::exp (-2.0 * (double) pi * 20.0 / sr);
     lipDC.r  = (float) std::exp (-2.0 * (double) pi * 20.0 / sr);
+    openAir.setPole (lowpassPole (sr, openAirHz));
+    openDC.r = (float) std::exp (-2.0 * (double) pi * 5.0 / sr);
     reset();
 }
 
@@ -344,6 +376,9 @@ void WindVoice::reset()
     jetBore.clear(); jetDelay.clear(); reedBore.clear(); lipBore.clear();
     jetLoss.reset(); jetDC.reset(); reedLoss.reset(); reedDC.reset();
     lipFilter.reset(); lipLoss.reset(); lipDC.reset();
+    openBore.clear(); openJet.clear(); openLoss.reset(); openDC.reset(); jetLag1.reset(); jetLag2.reset(); octaveLag1.reset(); octaveLag2.reset(); openAir.reset();
+    dimoSkin = {};
+    dimoSound = 0.0f;
     buzzHP.reset(); buzzBP.reset(); body.reset(); airBP.reset(); outLP.reset(); outDC.reset();
     formJet.reset(); formReed1.reset(); formReed2.reset(); formLip.reset();
     refEnv = 0.0f; modelGain = 1.0f;
@@ -444,7 +479,8 @@ void WindVoice::updateCoefficients (const ControlFrame& c) noexcept
 {
     const auto& p = c.inst;
 
-    modelWeight[jetModel]  = c.weights[0];
+    modelWeight[jetModel]  = c.weights[0] * (1.0f - c.open);
+    modelWeight[openModel] = c.weights[0] * c.open;
     modelWeight[reedModel] = c.weights[1];
     modelWeight[lipModel]  = c.weights[2];
     for (auto& w : modelWeight)
@@ -465,6 +501,65 @@ void WindVoice::updateCoefficients (const ControlFrame& c) noexcept
         const float push = clamp01 ((breathTarget - 0.92f) / 0.08f);   // blowing very hard overblows
         ratio *= 1.0f - 0.42f * push;
         jetLen = std::max (1.5f, jetBoreLen * ratio);
+    }
+
+    // The open pipe (sound 1.10). A wave comes back upright after one period, so
+    // every harmonic resonates. The jet takes half a period to cross to the edge,
+    // which feeds the fundamental and leaves the octave to the bore.
+    if (modelWeight[openModel] > 0.0f)
+    {
+        const float f = modelFreq (openModel);
+        const float pole = lowpassPole (sr, boreCutoff (900.0, p.brightness, 4.0, f) * (1.0 - 0.75 * guard[openModel] * (1.0 - overblow)));   // an overblown octave is no crack
+        openLoss.setPole (pole);
+        openGain = (0.86f + 0.06f * p.bore) * (1.0f - 0.05f * p.damping) * (0.6f + 0.4f * liveLoss);
+        openLen = std::max (4.0f, (float) (sr / f) - onePolePhaseDelay (pole, sr, f));
+
+        // A jet follows slow swings and hardly the fast ones, so the overtones the edge makes
+        // are kept by the pipe and not fought (or taken over) by the jet.
+        const float lag = lowpassPole (sr, 1.2 * (double) f);
+        jetLag1.setPole (lag);
+        jetLag2.setPole (lag);
+        openJetLen = std::max (1.0f, 0.5f * (float) (sr / f) - 2.0f * onePolePhaseDelay (lag, sr, f));
+        overblow = smoothStep (clamp01 ((breathTarget - 0.92f) / 0.06f));
+        const float octave = lowpassPole (sr, 2.4 * (double) f);
+        octaveLag1.setPole (octave);
+        octaveLag2.setPole (octave);
+        octaveLen = std::max (1.0f, 0.25f * (float) (sr / f) - 2.0f * onePolePhaseDelay (octave, sr, 2.0 * (double) f));
+
+        // Driven a set amount past the breath at which the pipe just speaks. A soft
+        // note is still past it, but less: it is purer, as well as quieter.
+        openOffset = c.jetOffset * (1.0f + 0.6f * (p.embouchure - 0.5f));
+        openRest = std::tanh (openOffset);
+        const float air = std::max (0.2f, pressure * (0.95f + 0.35f * pressure));
+        const float kept = openGain * onePoleGain (pole, sr, f), follows = onePoleGain (lag, sr, f);   // very high notes lose more in the pipe
+        openSlope = 0.98f / (follows * follows) * c.jetDrive * (1.0f - kept) / (openPush * (1.0f - openRest * openRest)) / std::sqrt (air * 0.85f);
+        openKick = openTongue / openSlope;
+        octaveGain = 1.3f * (1.0f - openGain * onePoleGain (pole, sr, 2.0 * (double) f)) / (1.0f - kept);   // the octave loses more, so it needs more
+
+        auto& skin = dimoSkin;
+        skin.on = east.dimo > 0.0f && p.buzz > 0.001f;
+        if (skin.on)
+        {
+            skin.steps = sr < 50000.0 ? 2 : 1;
+            const double hz = (double) skinHz * std::exp2 (1.2 * ((double) c.perf.membraneTension - 0.5));
+            const double k = 2.0 * std::tan ((double) pi * std::min (0.3, hz / (sr * skin.steps)));   // this resonance, on this step
+            skin.a = (float) ((double) skinDamping * k);
+            skin.stiff = (float) (k * k);
+            if (std::abs (c.perf.membraneTension - skin.tension) > 0.002f || ! coupledSkin)
+            {
+                skin.tension = c.perf.membraneTension;
+                coupledSkin = true;
+                membraneBP.setBandPass (sr, (double) skinRing * std::exp2 (0.8 * ((double) skin.tension - 0.5)), skinRingQ);
+            }
+            skin.place = std::min (skinSeconds * (float) sr, 0.42f * openLen);
+        }
+    }
+    else
+        dimoSkin.on = false;
+    if (! dimoSkin.on && coupledSkin)
+    {
+        coupledSkin = false;
+        membraneBP.setBandPass (sr, 2100.0, 1.2);   // sound 1.6's, for a dizi with another exciter
     }
 
     // Reed. Bore 1 reads the tube only at half a period, inverted: even
@@ -589,7 +684,9 @@ void WindVoice::startTongue (const ControlFrame& c) noexcept
         tongueBreath += c.weights[m] * tongueBreaths[m];
         tongueHold   += c.weights[m] * tongueHolds[m];
         periods      += c.weights[m] * tonguePeriods[m];
-        const float reached = intonation[m].getLevel() / (settledTone[m] * blown[m] * std::max (0.02f, envelope));
+        float reached = intonation[m].getLevel() / (settledTone[m] * blown[m] * std::max (0.02f, envelope));
+        if (m == 0 && c.open > 0.5f)
+            reached = intonation[openModel].getLevel() / (openTone * blown[m] * std::max (0.02f, envelope));
         ease         += c.weights[m] * clamp01 ((c.perf.poised ? tongueEasing18[m] : tongueEasing[m]) * (1.0f - reached));
     }
     total = std::max (total, 1.0e-6f);
@@ -655,6 +752,14 @@ void WindVoice::easeTuningIn (const ControlFrame& c, float blockSeconds) noexcep
             tuneIn[m] = std::min (1.0f, tuneIn[m] + blockSeconds / 0.015f);
         settling = settling || (c.weights[m] > 1.0e-3f && tuneIn[m] < 1.0f);
     }
+    if (c.open > 0.0f)
+    {
+        auto& in = tuneIn[openModel];
+        in = std::max (in, smoothStep (clamp01 ((intonation[openModel].getLevel() / (openTone * blown[0]) - from[0]) / (to[0] - from[0]))));
+        if (timeSinceOn > 0.5f)
+            in = std::min (1.0f, in + blockSeconds / 0.015f);
+        settling = settling || in < 1.0f;
+    }
 
     if (settling)
         for (auto& t : intonation)
@@ -700,6 +805,65 @@ float WindVoice::tickJet (float pIn) noexcept
 
     jetBore.write (pd + endRefl * temp);
     return boreOut;
+}
+
+float WindVoice::tickOpen (float pIn) noexcept
+{
+    const float boreOut = readTube (openBore, openLen - 1.0f, oldOpen - 1.0f);
+    const float back = openDC.process (openGain * openLoss.process (boreOut));
+
+    // The pipe's air swings the jet across the edge; each swing feeds the pipe.
+    openJet.write (back);
+    float swing = jetLag2.process (jetLag1.process (readTube (openJet, openJetLen, oldOpenJet)));
+    const float faster = octaveLag2.process (octaveLag1.process (openJet.read (octaveLen)));
+    if (overblow > 0.0f)
+        swing = std::min (1.0f, 2.0f - 2.0f * overblow) * swing + std::min (1.0f, 2.0f * overblow) * octaveGain * faster;
+    if (tongueLeft > 0.0f)
+        swing -= openKick * tongue;   // moved at the pitch being aimed at
+    if (wake > 0.0f)
+    {
+        swing -= openKick * wake * std::sin (wakePhase);
+        wakePhase += 2.0f * pi * currentFreq / (float) sr;
+        if (wakePhase > 2.0f * pi) wakePhase -= 2.0f * pi;
+    }
+    const float jet = std::tanh (openSlope * swing + openOffset) - openRest;
+
+    openBore.write (std::clamp (back - openPush * pIn * jet, -8.0f, 8.0f));
+    if (dimoSkin.on)
+        dimoSound = tickMembrane();
+    return boreOut;
+}
+
+float WindVoice::tickMembrane() noexcept
+{
+    // The dimo: a skin over a hole between the mouth hole and the fingers. The
+    // pressure inside pushes it; it stiffens as it stretches, which squares off its
+    // swing and throws energy up to where it rings (5 to 7 kHz when blown full).
+    // Its movement takes air from the pipe. The step is solved implicitly, so it
+    // can't gain energy however hard it is driven.
+    auto& s = dimoSkin;
+    const float outward = s.place, inward = openLen - s.place;
+    const float pressureHere = openBore.read (outward) - openBore.read (inward);
+    const float push0 = s.drive, push1 = pressureHere + skinSlack;
+    s.drive = push1;
+
+    float sound = 0.0f, flow = 0.0f;
+    for (int i = 0; i < s.steps; ++i)
+    {
+        const float push = s.steps == 1 ? push1 : 0.5f * (i == 0 ? push0 + push1 : 2.0f * push1);
+        const float tight = clamp01 (0.5f + 4.0f * s.x);
+        const float spring = 0.5f * s.stiff * (1.0f + skinStiffening * s.x * s.x + skinSnap * smoothStep (tight));
+        const float next = (2.0f * s.x - (1.0f - s.a + spring) * s.last + s.stiff * push) / (1.0f + s.a + spring);
+        sound += next - 2.0f * s.x + s.last;   // what is heard is the skin's acceleration
+        flow += next - s.last;
+        s.last = s.x;
+        s.x = next;
+    }
+    const float scale = 1.0f / (float) s.steps;
+    flow *= skinLoad * scale / std::sqrt (s.stiff);
+    openBore.add (outward, -flow);
+    openBore.add (inward, flow);
+    return sound * scale / s.stiff;
 }
 
 float WindVoice::tickReed (float pIn) noexcept
@@ -1083,7 +1247,7 @@ void WindVoice::updateRadiation (const ControlFrame& c) noexcept
 }
 
 void WindVoice::render (float* out, int numSamples, const ControlFrame& c,
-                        std::array<std::array<float, 128>, numExciters>& tuning) noexcept
+                        std::array<std::array<float, 128>, numWaveguides>& tuning) noexcept
 {
     enhanced = c.perf.enhanced;
     if (! active)
@@ -1235,6 +1399,30 @@ void WindVoice::render (float* out, int numSamples, const ControlFrame& c,
         for (auto& t : intonation)
             t.setTrust (1.0f);
 
+    // An open pipe only speaks when something sets its air moving. The tongue does, but a
+    // held note that morphs into one, or a breath controller rising from nothing, has no tongue.
+    const bool alone = wake <= 0.0f;   // sounding by itself until now
+    wake = 0.0f;
+    if (modelWeight[openModel] > 0.0f && gate && tongueLeft <= 0.0f && overblow <= 0.0f)
+    {
+        const float reached = intonation[openModel].getLevel() / (openTone * (0.95f + 0.35f * pressure) * std::max (0.02f, envelope));
+        // Only when it has fallen well under its level (a settled note sits at 0.7 to 1), or it would fight a tone that is there.
+        const float wanted = clamp01 (4.0f * (0.45f - reached));
+        if (wanted > 0.0f)
+        {
+            if (alone)
+            {
+                const double since = intonation[openModel].getTimeSinceCrossing();   // in step with what still sounds
+                wakePhase = since >= 0.0 ? 2.0f * pi * (float) std::fmod (since * currentFreq / sr, 1.0) : 0.0f;
+            }
+            wake = wanted;
+            intonation[openModel].setTrust (0.0f);
+        }
+    }
+
+    if (c.open > 0.0f && overblow > 0.02f)
+        intonation[openModel].setTrust (0.0f);   // jumping to the octave: the note's own pitch isn't there to be measured
+
     poised = c.perf.poised;
     const int noteIndex = std::clamp ((int) std::lround (targetPitch), 0, 127);
     if (poised && tongueDue && envelope < 0.02f)
@@ -1249,6 +1437,8 @@ void WindVoice::render (float* out, int numSamples, const ControlFrame& c,
         oldJet = jetLen;
         oldReed = reedLen;
         oldLip = lipBoreLen;
+        oldOpen = openLen;
+        oldOpenJet = openJetLen;
         changing = 1.0f;
         changeStep = 1.0f / (0.008f * (float) sr);
     }
@@ -1305,8 +1495,9 @@ void WindVoice::render (float* out, int numSamples, const ControlFrame& c,
 
     // The hiss of a half-covered hole sits lower than that of an open one.
     {
-        const float wanted = live.on ? 5200.0f * std::exp2 (-0.8f * halfSmooth - 0.3f * live.swell) : 5200.0f;
-        if (std::abs (wanted - airHz) > 10.0f || (wanted >= 5200.0f && airHz < 5200.0f))
+        const float openHz = lerp (5200.0f, openHissHz, c.open);
+        const float wanted = live.on ? openHz * std::exp2 (-0.8f * halfSmooth - 0.3f * live.swell) : 5200.0f;
+        if (std::abs (wanted - airHz) > 10.0f || (wanted >= 5200.0f && airHz < 5200.0f) || (c.open > 0.0f && wanted != airHz))
         {
             airHz = wanted;
             airBP.setBandPass (sr, wanted, 0.55);
@@ -1350,13 +1541,15 @@ void WindVoice::render (float* out, int numSamples, const ControlFrame& c,
 
     const float chiffCoef = 1.0f - timeCoef (sr, 18.0f + 30.0f * chiffAmt);
     const float wJet = modelWeight[jetModel] * jetNorm, wReed = modelWeight[reedModel] * reedNorm,
-                wLip = modelWeight[lipModel] * lipNorm;
+                wLip = modelWeight[lipModel] * lipNorm, wOpen = modelWeight[openModel] * openNorm;
     float peak = 0.0f;
     const float followCoef = timeCoef (sr, 8.0f);
     const float droneInc = (float) (east.droneHz / sr);
     // The membrane speaks best in the middle register, less at either end.
     const float fromMiddle = (currentPitch - 79.0f) / 9.0f;
     const float membraneReg = 0.6f + 0.4f * std::exp (-0.5f * fromMiddle * fromMiddle);
+    const float skinReg = std::exp (-skinTilt * std::clamp (currentPitch - 78.0f, -14.0f, 16.0f));
+    const float airScale = openAirGain * (float) std::sqrt (sr / 48000.0), hissScale = lerp (1.0f, openHiss, c.open);   // as much air at any sample rate
     const float overblown = clamp01 ((breathTarget - 0.88f) / 0.10f);
     const float flowCoef = timeCoef (sr, 45.0f);
 
@@ -1389,7 +1582,8 @@ void WindVoice::render (float* out, int numSamples, const ControlFrame& c,
         gainRise = timeCoef (sr, 40.0f);
         ceiling = { jetCeiling * (0.95f + 0.35f * pressure),
                     lerp (coneCeiling, cylinderCeiling, clamp01 (p.bore)) * (0.42f + 0.38f * pressure),
-                    lipCeiling * (0.60f + 0.50f * pressure) };
+                    lipCeiling * (0.60f + 0.50f * pressure),
+                    openCeiling * (0.95f + 0.35f * pressure) };
         peakDecay = 1.0f - timeCoef (sr, 1500.0f / currentFreq);   // over a period and a half
     }
 
@@ -1406,10 +1600,17 @@ void WindVoice::render (float* out, int numSamples, const ControlFrame& c,
         float blow = envelope * (1.0f + n * (0.35f * noiseAmt + 0.9f * chiffAmt * chiffEnv));
         if (poised && tongueLeft > 0.0f)
             blow = envelope * (1.0f + n * (0.35f * noiseAmt + 0.9f * chiffAmt * chiffEnv) * (1.0f - calm * tongueLeft * tongueAmt));
+        float blowOpen = 0.0f;
+        if (wOpen > 0.0f)
+        {
+            const float rough = airScale * openAir.process (n) * (0.35f * noiseAmt + 0.9f * chiffAmt * chiffEnv);
+            blowOpen = envelope * std::max (0.0f, 1.0f + rough * (1.0f - calm * tongueLeft * tongueAmt));
+        }
         if (enhanced)
         {
             dip *= dipDecay;
             blow *= 1.0f - 0.35f * dip;
+            blowOpen *= 1.0f - 0.35f * dip;
         }
 
         if (tongueLeft > 0.0f)
@@ -1423,6 +1624,7 @@ void WindVoice::render (float* out, int numSamples, const ControlFrame& c,
                 if (wLip > 0.0f)
                     lipMove = reach * std::sin (tonguePhase + lipLead);
                 blow *= std::max (0.0f, 1.0f + tongueBreath * tongue);
+                blowOpen *= std::max (0.0f, 1.0f + tongueBreath * tongue);
             }
             else
             {
@@ -1437,6 +1639,7 @@ void WindVoice::render (float* out, int numSamples, const ControlFrame& c,
         if (wJet > 0.0f)  { const float s = tickJet  (blow * (0.95f + 0.35f * pressure));  intonation[jetModel].process (s);  y += wJet * holdLevel (jetModel, s); }
         if (wReed > 0.0f) { const float s = tickReed (blow * (0.42f + 0.38f * pressure)); intonation[reedModel].process (s); y += wReed * holdLevel (reedModel, s); }
         if (wLip > 0.0f)  { const float s = tickLips (blow * (0.60f + 0.50f * pressure));  intonation[lipModel].process (s);  y += wLip * holdLevel (lipModel, s); }
+        if (wOpen > 0.0f) { const float s = tickOpen (blowOpen * (0.95f + 0.35f * pressure));  intonation[openModel].process (s);  y += wOpen * holdLevel (openModel, s); }
 
         if (shaped)
         {
@@ -1483,7 +1686,13 @@ void WindVoice::render (float* out, int numSamples, const ControlFrame& c,
                 // Other instruments' buzz (a suona's rasp) stays in the bore.
                 const float dimo = std::min (1.0f, east.dimo);
                 y += (1.0f - dimo) * buzzAmt * 0.55f * buzzBP.process (std::tanh (h * 14.0f));
-                if (dimo > 0.0f)
+                if (dimo > 0.0f && dimoSkin.on)
+                {
+                    // Already part of the pipe; it blooms with the breath.
+                    const float bloom = smoothStep (clamp01 ((envelope * pressure - 0.15f) / 0.55f));
+                    membrane = dimo * buzzAmt * skinLevel * skinReg * wOpen * breathGain * (0.3f + 0.7f * bloom) * membraneBP.process (dimoSound);
+                }
+                else if (dimo > 0.0f)
                 {
                     const float x = clamp01 ((envelope * pressure - 0.32f) / 0.40f), open = x * x * (3.0f - 2.0f * x);
                     const float chaos = clamp01 (0.8f * live.burst + overblown) * open;
@@ -1533,7 +1742,10 @@ void WindVoice::render (float* out, int numSamples, const ControlFrame& c,
 
         // Air heard directly, mostly from jets.
         const float air = airBP.process (n);
-        y += airAmt * 0.09f * (envelope * pressure + 0.6f * chiffEnv * chiffAmt) * air * airPulse;
+        float breath = airAmt * 0.09f * (envelope * pressure + 0.6f * chiffEnv * chiffAmt) * air * airPulse;
+        if (c.open > 0.0f)
+            breath *= hissScale;
+        y += breath;
 
         y = outDC.process (outLP.process (y));
 
@@ -1573,12 +1785,12 @@ void WindVoice::render (float* out, int numSamples, const ControlFrame& c,
                         yk = f.process (yk);
                     radGain[k] += (radGainTarget[k] - radGain[k]) * (radGainTarget[k] < radGain[k] ? gainFall : gainRise);
                     yk *= radGain[k];
-                    if (live.on && radNow[k]->voiced)
+                    if (live.on && (radNow[k]->voiced || radNow[k]->openBore > 0.0f))
                     {
-                        // At most 3 dB louder than the model, whatever the knobs make it play.
+                        // At most 3 dB louder than the model (6 for an open pipe), whatever the knobs make it play.
                         live.powerIn[k]  += (y * y - live.powerIn[k]) * 0.0005f;
                         live.powerOut[k] += (yk * yk - live.powerOut[k]) * 0.0005f;
-                        const float allowed = 2.0f * live.powerIn[k] + 1.0e-7f;
+                        const float allowed = (radNow[k]->voiced ? 2.0f : 4.0f) * live.powerIn[k] + 1.0e-7f;
                         if (live.powerOut[k] > allowed)
                             yk *= std::sqrt (allowed / live.powerOut[k]);
                     }
@@ -2028,6 +2240,32 @@ void WindEngine::render (float* out, int numSamples) noexcept
             frame.tradition = { slotOn[0] ? tradition[0] : nullptr, slotOn[1] ? tradition[1] : nullptr };
         if (perf.measured)
             frame.radiation = { slotOn[0] ? radiation[0] : nullptr, slotOn[1] ? radiation[1] : nullptr };
+
+        if (perf.openPipe && perf.measured && perf.living)
+        {
+            // Sound 1.10: how much of the jets' share of the sound comes from open pipes.
+            float jets = 0.0f, open = 0.0f, drive = 0.0f, offset = 0.0f;
+            for (size_t k = 0; k < 2; ++k)
+            {
+                const int exciter = k == 0 ? instA.exciter : instB.exciter;
+                if (exciter != (int) Exciter::jet)
+                    continue;
+                jets += frame.slotWeight[k];
+                if (const auto* r = frame.radiation[k])
+                {
+                    const float w = frame.slotWeight[k] * r->openBore;
+                    open += w;
+                    drive += w * r->jetDrive;
+                    offset += w * r->jetOffset;
+                }
+            }
+            if (open > 1.0e-4f)
+            {
+                frame.open = std::min (1.0f, open / jets);
+                frame.jetDrive = drive / open;
+                frame.jetOffset = offset / open;
+            }
+        }
 
         for (auto& v : voices)
             v.render (out + start, n, frame, tuning);
