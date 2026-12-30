@@ -22,7 +22,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      # Names the download and the standalone app after the version in CMakeLists.txt.
+      # Names the download after the version in CMakeLists.txt.
       - name: Read version
         run: |
           version=$(sed -n 's/^project(InfiniteBow VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt)
@@ -35,7 +35,7 @@ jobs:
       - name: Build
         run: >
           cmake --build build --config Release --parallel 4 --target
-          InfiniteBow_VST3 InfiniteBow_Standalone InfiniteBowRenderTest InfiniteBowHostCheck
+          InfiniteBow_VST3 InfiniteBowRenderTest InfiniteBowHostCheck
 
       # The render test also writes demo recordings and screenshots.
       - name: Test
@@ -46,13 +46,11 @@ jobs:
 
       - name: Package
         run: |
-          mkdir -p stage/Demos
+          mkdir stage
           out="build/InfiniteBow_artefacts/Release"
+          # Only the plugin. The .vst3 keeps its name, so a new build replaces the installed one.
           cp -R "$out"/VST3/*.vst3 stage/
-          # The .vst3 keeps its name, so a new build replaces the installed one.
-          cp "$out/Standalone/Infinite Bow.exe" "stage/Infinite Bow ${PLUGIN_VERSION}.exe"
-          cp demos/*.wav stage/Demos/
-          ls -R stage
+          ls -lR stage
 
       - uses: actions/upload-artifact@v4
         with:

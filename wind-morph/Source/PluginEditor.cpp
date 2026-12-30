@@ -615,7 +615,7 @@ void SlotPanel::resized()
 #if WM_VARIANT >= 5
 //==============================================================================
 /** The playing surface: drag the puck left and right to morph from A to B, and
-    up and down to add or take away vibrato on both instruments together. */
+    up and down to blow both instruments harder or softer. */
 class MorphPad final : public juce::Component,
                        public juce::SettableTooltipClient
 {
@@ -624,8 +624,8 @@ public:
         : processor (p),
           morph (*p.apvts.getParameter ("morph"), [this] (float v) { position = v; repaint(); })
     {
-        vib = { p.apvts.getParameter ("a_vibDepth"), p.apvts.getParameter ("b_vibDepth") };
-        setTooltip ("Drag left or right to morph from A to B. Drag up or down for more or less vibrato on both instruments.");
+        breath = { p.apvts.getParameter ("a_breath"), p.apvts.getParameter ("b_breath") };
+        setTooltip ("Drag left or right to morph from A to B. Drag up or down to blow both instruments harder or softer (the Breath knobs on the Shape page). At the very top a flute jumps to its octave.");
         morph.sendInitialUpdate();
     }
 
@@ -642,8 +642,8 @@ public:
         g.drawDashedLine ({ area.getX(), area.getCentreY(), area.getRight(), area.getCentreY() }, dashes, 2);
         g.setColour (theme.text);
         g.setFont (uiFont (13.0f, true));
-        g.drawText ("More vibrato", getLocalBounds().withHeight (40), juce::Justification::centred);
-        g.drawText ("Less vibrato", getLocalBounds().removeFromBottom (40), juce::Justification::centred);
+        g.drawText ("More breath", getLocalBounds().withHeight (40), juce::Justification::centred);
+        g.drawText ("Less breath", getLocalBounds().removeFromBottom (40), juce::Justification::centred);
 
         const auto puck = juce::Rectangle<float> (96.0f, 96.0f).withCentre (puckCentre());
         for (int i = 6; i >= 1; --i)
@@ -667,8 +667,8 @@ public:
         startY = ev.position.y;
         for (size_t i = 0; i < 2; ++i)
         {
-            startVib[i] = vib[i]->getValue();
-            vib[i]->beginChangeGesture();
+            startBreath[i] = breath[i]->getValue();
+            breath[i]->beginChangeGesture();
         }
         morph.beginGesture();
         mouseDrag (ev);
@@ -681,14 +681,14 @@ public:
             morph.setValueAsPartOfGesture (juce::jlimit (0.0f, 1.0f, (ev.position.x - area.getX()) / area.getWidth()));
         const float up = (startY - ev.position.y) / area.getHeight();
         for (size_t i = 0; i < 2; ++i)
-            vib[i]->setValueNotifyingHost (juce::jlimit (0.0f, 1.0f, startVib[i] + up));
+            breath[i]->setValueNotifyingHost (juce::jlimit (0.0f, 1.0f, startBreath[i] + up));
         repaint();
     }
 
     void mouseUp (const juce::MouseEvent&) override
     {
         morph.endGesture();
-        for (auto* v : vib)
+        for (auto* v : breath)
             v->endChangeGesture();
     }
 
@@ -698,15 +698,15 @@ private:
     juce::Point<float> puckCentre() const
     {
         const auto area = travel();
-        const float v = 0.5f * (vib[0]->getValue() + vib[1]->getValue());
+        const float v = 0.5f * (breath[0]->getValue() + breath[1]->getValue());
         return { area.getX() + area.getWidth() * position, area.getBottom() - area.getHeight() * v };
     }
 
     WindMorphProcessor& processor;
     Theme theme = Theme::creamsicle();
     float position = 0.0f, startY = 0.0f;
-    std::array<juce::RangedAudioParameter*, 2> vib {};
-    std::array<float, 2> startVib {};
+    std::array<juce::RangedAudioParameter*, 2> breath {};
+    std::array<float, 2> startBreath {};
     juce::ParameterAttachment morph;
 };
 #endif

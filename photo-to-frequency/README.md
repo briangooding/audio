@@ -221,14 +221,14 @@ those.
 
 Every push that changes `photo-to-frequency/` builds the newest plugin, Photo
 Freq 3, for Windows: open the latest **Photo Freq** run under the repository's
-**Actions** tab and download `PhotoFreq3-<version>-Windows`. It contains `Photo Freq 3.vst3` and the standalone
-`Photo Freq 3 <version>.exe`. (The older plugins and the macOS/Linux versions can still
+**Actions** tab and download `PhotoFreq3-<version>-Windows`. It contains only
+`Photo Freq 3.vst3`. (The older plugins and the macOS/Linux versions can still
 be built from the sources, but aren't part of the download.) Copy the `.vst3`
 to:
 
 `C:\Program Files\Common Files\VST3`, then rescan plugins in your DAW. The
-build isn't signed with a developer certificate, so Windows may ask before
-running the standalone app the first time.
+build isn't signed with a developer certificate, so Windows may warn
+about the download.
 
 The `.vst3` has no version in its name on purpose, so a new build replaces the old
 one instead of installing beside it (projects keep their sound).

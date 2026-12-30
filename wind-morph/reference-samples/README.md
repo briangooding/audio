@@ -16,4 +16,4 @@ N/A
 Cut by [`tools/measure/make_reference.py`](../tools/measure/make_reference.py) from CC0 and CC BY recordings on Freesound (from
 128 kbps previews). See [CREDITS.md](CREDITS.md): anyone sharing the CC BY files must keep the credit.
 ## Deploy
-Packed into the Windows download by the Actions build.
+Not in the Windows download: get them from this folder.

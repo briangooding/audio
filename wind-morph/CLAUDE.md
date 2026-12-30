@@ -5,8 +5,8 @@ updates in place** without breaking projects that already use it. It keeps the o
 `Wind Morph`, plugin code `Wmp1`, bundle ID `com.windmorph.plugin` and state type `WindMorph`: never change them.
 
 - The version is `project(WindMorph VERSION ...)` in `CMakeLists.txt`.
-- The download (`WindMorph-<version>-Windows`) and the standalone `.exe` in it carry that version; CI reads
-  it from `CMakeLists.txt`. The `.vst3` file name never changes, so a new build replaces the installed one.
+- The download (`WindMorph-<version>-Windows`) carries that version and holds only the `.vst3`; CI reads
+  the version from `CMakeLists.txt`. The `.vst3` file name never changes, so a new build replaces the installed one.
 - **Minor** (1.6.0, ...): any change to the sound. Add a new **sound version** (`soundNames` in
   `Source/PluginConfig.h`; bump `WM_VARIANT` only if code must be compiled out of the old builds, normally
   not) and gate the new behavior with `getSoundVersion() >= N` (processor) or a runtime flag/table entry
@@ -85,9 +85,16 @@ patch format, saved-state type or sound):
   one-pole lags in the jet (without them the even harmonics vanish). The dimo (`tickMembrane`) is a stiffening oscillator coupled to the bore; new
   parameter `dimoTension` ("Dimo Tension", default 0.5, last in the layout). `findRadiation` has `since = 10` entries first. Every other instrument is
   bit-identical to 1.9. An open pipe does not start by itself: the tongue starts it, and `wake` does when a held note morphs into it or the breath rises slowly. The jets and the dizi's and ney's filters were fitted to recordings (`tools/measure/fit_open.py`); the membrane, tonguing, noise and overblow constants were set by hand
-  against measurements. Keep `skinDamping` above about 0.12: below it the membrane turns to noise. The window is the Stage layout (Play and Shape pages).
-- **`reference-samples/`** ship in the download, not inside the plugin. Only CC0 or CC BY recordings, with credit in
+  against measurements. Keep `skinDamping` above about 0.12: below it the membrane turns to noise. The window is the Stage layout (Play and Shape pages);
+  its pad moves the morph and both instruments' `breath`.
+- **`reference-samples/`** are in the repository only, not in the download or the plugin. Only CC0 or CC BY recordings, with credit in
   `CREDITS.md` (written by `make_reference.py`). Never Pianobook samples: its license forbids sharing or re-synthesis.
 
-The next sound change is **Wind Morph 1.11.0** (sound 1.11), in the same plugin. Offered to the user after 1.10, not yet agreed: suggestions 3 and 4 (1.11.0)
-and 5 (1.12.0) from the 2026-12-30 list.
+**Two sounds were written for 1.10 at the same time (2026-12-30); ask the user before releasing or merging either into `main`:**
+
+- The Eastern open pipes above (branch `br/dreamy-edison-5606st`): asked for by the user, finished and tested, with the Stage window.
+- **Eight western instruments** fitted to the Iowa pp, mf and ff scales (branch `br/wind-morph-1.10-sound`, engine only): waiting for the user to
+  approve the before/after audio. It also uses `since = 10`. If the Eastern flutes are released first, it becomes sound 1.11 (Wind Morph 1.11.0); its engine changes
+  need merging with the ones above, plus the plugin wiring, tests, README and CompatCheck.
+- Offered to the user, not yet agreed: suggestions 3 to 5 of the Eastern list.
+- A push that changes `wind-morph/` starts a build, so put `[skip ci]` in the message of a commit that only changes notes.
