@@ -127,7 +127,7 @@ private:
         {
             double re = 1.0, im = 0.0, stepRe = 1.0, stepIm = 0.0;     // the oscillator
             double zRe[3] = {}, zIm[3] = {};                           // the input at this harmonic
-            double offset = 0.0;                                       // how far it is from k times the pitch (ratio)
+            double lastBehind = 0.0, ahead = 0.0, turned = 0.0;                      // the real string's phase against ours, and how fast it moves
             double level = 0.0;                                        // measured, held (amplitude)
             double heard = 0.0;                                        // what plays now
             double wander = 0.0, wanderTo = 0.0;                       // its own slow drift, in dB
@@ -137,6 +137,10 @@ private:
         One one[count];
         int tick = 0;
         double sinceNote = 1.0e9;       // seconds since the note began
+        double settleTime = 0.0;
+        int leader = 0;                 // the harmonic that sets the pitch
+        bool inTune = false;            // the exact pitch has been found
+        double fine = 0.0;              // the string's exact pitch against the tracker's (ratio)
         double drift = 0.0, driftTo = 0.0;
         int driftTime = 0;
         double bloom = 0.0;             // how far the feedback has built up, 0 to 1

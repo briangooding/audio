@@ -24,7 +24,7 @@ namespace
 
     // Sound 1.2. The recordings (University of Iowa guitar) wander far more as a note dies away;
     // a string that is kept going is steadier, so these are set by ear-sized guesses, not fitted.
-    constexpr double driftCents = 0.15, wanderBase = 0.03, wanderPerOctave = 0.05, lockRate = 9.0, brightEdge = 4500.0, bloomDb = 15.0;
+    constexpr double driftCents = 0.15, wanderBase = 0.03, wanderPerOctave = 0.05, brightEdge = 4500.0, listenTime = 0.08, bloomDb = 15.0;
 
     /** Phase of the attack that gives this envelope level, so a note picked
         again during its release swells on from where it is. */
@@ -274,7 +274,9 @@ double BowEngine::naturalString (double x, double frequency, double pickPosition
         double wanted[count] = {};
         double power = 1.0e-12;
 
-        double reference = 1.0e-9;
+        const double listen = std::clamp (14.0 / frequency, listenTime, 0.13);          // low notes take longer to read
+        double reference = 1.0e-9, strongest = 0.0;
+        int strongestIndex = -1;
         for (int k = 0; k < count; ++k)
             reference += h.one[k].level * h.one[k].level;
         reference = std::sqrt (reference);
@@ -290,18 +292,36 @@ double BowEngine::naturalString (double x, double frequency, double pickPosition
             if (listening)
                 o.level += (real - o.level) * catchUp;
 
-            // Stay in step with the real string for as long as it is clearly there.
-            double turn = 0.0;
-            if (fits && h.sinceNote > 0.03 && h.sinceNote < 0.45 && real > 0.3 * o.level && real > 0.01 * reference)
+            // Fall into step with the real string before anything is heard; never after, or the
+            // attack would waver. What was heard so far turns with it, so nothing jumps.
+            double behind = std::atan2 (o.zIm[2], o.zRe[2]);
+            const double moved = std::remainder (behind - o.lastBehind, 2.0 * pi);
+            if (hold < 0.02)
             {
-                const double behind = std::atan2 (o.zIm[2], o.zRe[2]);
-                turn = std::clamp (behind, -1.0, 1.0) * lockRate * dt;
-                o.offset = std::clamp (o.offset + behind * lockRate * lockRate * 0.15 * dt / (2.0 * pi * f), -0.004, 0.004 + 1.5e-4 * n * n);
+                const double c = std::cos (behind), d = std::sin (behind);
+                const double re = o.re * c - o.im * d;
+                o.im = o.re * d + o.im * c;
+                o.re = re;
+                for (int p = 0; p < 3; ++p)
+                {
+                    const double zr = o.zRe[p] * c + o.zIm[p] * d;
+                    o.zIm[p] = o.zIm[p] * c - o.zRe[p] * d;
+                    o.zRe[p] = zr;
+                }
+                behind = 0.0;
             }
 
-            // Driven, a string's harmonics fall into step with its pitch, so they don't beat.
-            else if (h.sinceNote > 0.45)
-                o.offset *= 1.0 - dt / 0.25;
+            // One fine correction for the whole string, from the strongest low harmonic: how
+            // fast it runs ahead of us is exactly how far out of tune we are.
+            // Thick strings' harmonics disagree, so one of them leads for the whole note.
+            if (k < 4 && (h.inTune ? k == h.leader : real > strongest))
+            {
+                strongest = real;
+                strongestIndex = k;
+            }
+            o.ahead += (moved / dt / (2.0 * pi * f) - o.ahead) * (1.0 - std::exp (-dt / 0.02));
+            o.lastBehind = behind;
+            o.turned = h.sinceNote < 0.45 * listen ? 0.0 : o.turned + moved;     // over the clean part of the wait
 
             // What a magnet that keeps feeding the string settles on.
             const double comb = std::max (0.3, std::abs (std::sin (pi * n * pickPosition))) / std::max (0.3, std::sin (pi * pickPosition));
@@ -325,12 +345,28 @@ double BowEngine::naturalString (double x, double frequency, double pickPosition
             wanted[k] = a;
 
             // Next steps of the oscillator.
-            const double w = 2.0 * pi * f * (1.0 + o.offset) * std::exp2 (h.drift / 1200.0) / sampleRate + turn / Harmonics::tickLength;
+            const double w = 2.0 * pi * f * (1.0 + h.fine) * std::exp2 (h.drift / 1200.0) / sampleRate;
             o.stepRe = std::cos (w);
             o.stepIm = std::sin (w);
             const double size = 1.5 - 0.5 * (o.re * o.re + o.im * o.im);
             o.re *= size;
             o.im *= size;
+        }
+
+        if (strongestIndex >= 0 && strongest > 0.25 * h.one[strongestIndex].level && strongest > 0.02 * reference)
+        {
+            // Listen first, then set the pitch once, before the bow is heard. After the attack, vibrato comes through.
+            const double ahead = h.one[strongestIndex].ahead;
+            if (! h.inTune && h.sinceNote > listen)
+            {
+                const double seconds = h.sinceNote - 0.45 * listen;
+                h.fine = std::clamp (h.fine + h.one[strongestIndex].turned / (2.0 * pi * frequency * (strongestIndex + 1) * seconds), -0.03, 0.03);
+                h.settleTime = 0.09;
+                h.leader = strongestIndex;
+                h.inTune = true;
+            }
+            else if (h.inTune && (h.settleTime -= dt) < 0.0)
+                h.fine = std::clamp (h.fine + ahead * (1.0 - std::exp (-dt / (h.sinceNote > 0.35 ? 0.05 : 0.1))), -0.03, 0.03);
         }
 
         // Harmonic: over to the string's own octave, its even harmonics.
@@ -590,8 +626,8 @@ void BowEngine::process (const float* in, float* out, int numSamples) noexcept
                 harmonics.sinceNote = slide ? -0.001 * s.glideMs : 0.0;
                 if (! pickedNow)
                     notePeak = quickEnvelope;
-                for (auto& o : harmonics.one)
-                    o.offset = 0.0;
+                harmonics.fine = 0.0;
+                harmonics.inTune = false;
                 mayFall = true;
                 if (levelTime == 0 || natural)
                 {
@@ -610,7 +646,7 @@ void BowEngine::process (const float* in, float* out, int numSamples) noexcept
 
             // Let the pick speak first, and look at the new note only, not at what is left of the old.
             if (sincePick > (int) (0.075 * sampleRate))
-                handedOver = true;
+                handedOver = handedOver || harmonics.inTune || sincePick > (int) (0.3 * sampleRate);
 
             if (stage == Stage::idle || stage == Stage::release)
             {
@@ -642,8 +678,8 @@ void BowEngine::process (const float* in, float* out, int numSamples) noexcept
             double step = targetLogFrequency - logFrequency;
             if (natural)
             {
-                const double still = 7.0 / 1200.0;
-                step = std::abs (step) < still ? 0.004 * step : step - std::copysign (0.996 * still, step);
+                const double still = 25.0 / 1200.0;                // finer than this is the harmonics' own tuning
+                step = std::abs (step) < still ? 0.0 : step - std::copysign (still, step);
             }
             logFrequency += step * follow;
         }
