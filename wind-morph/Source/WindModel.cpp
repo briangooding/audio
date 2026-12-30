@@ -322,6 +322,7 @@ void WindVoice::prepare (double sampleRate, uint32_t seed)
     airHz = 5200.0f;
     membraneBP.setBandPass (sr, 2100.0, 1.2);
     outLP.setLowPass (sr, std::min (15000.0, sr * 0.42), 0.6);
+    airLP.setLowPass (sr, std::min (15000.0, sr * 0.42), 0.6);
     outDC.r  = (float) std::exp (-2.0 * (double) pi * 12.0 / sr);
     jetDC.r  = (float) std::exp (-2.0 * (double) pi * 20.0 / sr);
     lipDC.r  = (float) std::exp (-2.0 * (double) pi * 20.0 / sr);
@@ -354,6 +355,10 @@ void WindVoice::reset()
     breathWob = wobTarget = onsetCents = dip = 0.0f;
     breathGain = highGain = 1.0f;
     breathLow = 0.0f;
+    darkA = darkB = darkPole = darkPoleTo = {};
+    darkGain = darkGainTo = { 1.0f, 1.0f };
+    airLP.reset();
+    opened = 0.0f;
     wobTimer = 0.0f;
     noteBreath = 1.0f;
     east = {};
@@ -1043,6 +1048,8 @@ void WindVoice::updateRadiation (const ControlFrame& c) noexcept
             f[2 + i].setPeak (sr, r->peakHz[i], r->peakQ[i], r->peakDb[i]);
         f[5].setLowPass (sr, r->lpHz, r->lpQ);
         evenHP[k].reset();
+        darkA[k] = darkB[k] = 0.0f;
+        darkPole[k] = -1.0f;   // jump to the new instrument's
         for (auto& b : f)
             b.reset();
         radPitch = -1000.0f;   // work out the loudness again, and jump straight to it
@@ -1122,6 +1129,13 @@ void WindVoice::render (float* out, int numSamples, const ControlFrame& c,
 
     // Pitch (control rate): glide, scoop, delayed vibrato and slow drift.
     float vib = 0.0f;
+    // Sound 1.10: a fitted instrument's vibrato pulses the breath its own way (below),
+    // after the bore, so it can't make the note crack.
+    float ownPulse = 0.0f;
+    for (size_t k = 0; k < 2; ++k)
+        if (radNow[k] != nullptr && radNow[k]->darkHz > 0.0f)
+            ownPulse += c.slotWeight[k];
+    const float pulse = ownPulse > 0.0f ? 0.15f * (1.0f - clamp01 (ownPulse)) : 0.15f;
     {
         float glideMs = east.on ? c.perf.glideMs * (1.0f + 3.0f * east.meend) : c.perf.glideMs;
         if (live.on)
@@ -1207,7 +1221,7 @@ void WindVoice::render (float* out, int numSamples, const ControlFrame& c,
         {
             const float pitch = currentPitch + c.pitchBend * c.perf.bendRange + scoop + vib * 0.45f + drift + extra;
             currentFreq = std::clamp (midiToHz (pitch), 16.0f, (float) (sr * 0.2));
-            breathTarget = clamp01 (breathTarget * (1.0f + 0.15f * vib));   // the breath pulses with the vibrato
+            breathTarget = clamp01 (breathTarget * (1.0f + pulse * vib));   // the breath pulses with the vibrato
         }
         else
         {
@@ -1216,7 +1230,7 @@ void WindVoice::render (float* out, int numSamples, const ControlFrame& c,
             const float pitch = currentPitch + c.pitchBend * c.perf.bendRange + scoop + vib * 0.45f * (1.0f - 0.75f * east.breathVib)
                               + drift * (1.0f - 0.6f * east.freeReed) + extra + ornament + slurOffset + 0.01f * east.tuneCents;
             currentFreq = std::clamp (midiToHz (pitch), 16.0f, (float) (sr * 0.2));
-            breathTarget = clamp01 (breathTarget * (1.0f + 0.15f * (1.0f + 2.0f * east.breathVib) * vib));
+            breathTarget = clamp01 (breathTarget * (1.0f + pulse * (1.0f + 2.0f * east.breathVib) * vib));
         }
     }
 
@@ -1361,6 +1375,7 @@ void WindVoice::render (float* out, int numSamples, const ControlFrame& c,
     const float flowCoef = timeCoef (sr, 45.0f);
 
     const bool shaped = c.perf.dynamics;
+    const float airBeside = c.weights[0] / std::max (1.0e-6f, c.weights[0] + c.weights[1] + c.weights[2]);
     float gainTarget = 1.0f, highTarget = 1.0f;
     if (shaped)
     {
@@ -1377,6 +1392,32 @@ void WindVoice::render (float* out, int numSamples, const ControlFrame& c,
         highTarget = std::exp (push * loose * shine / total);
         breathPole = lowpassPole (sr, 3.0 * (double) currentFreq);
         if (envelope < 0.02f) { breathGain = gainTarget; highGain = highTarget; }
+
+        const float opening = lerp (0.25f, 1.6f, c.weights[2] / total);   // brass most
+        if (envelope < 0.02f)
+            opened = 0.0f;
+        opened += (envelope - opened) * timeCoef (sr, 40.0f, numSamples);
+        for (size_t k = 0; k < 2; ++k)
+        {
+            if (radNow[k] == nullptr || radNow[k]->darkHz <= 0.0f)
+                continue;
+            const auto& r = *radNow[k];
+            // At most what the recordings' widest vibrato does to the breath, however deep it's set.
+            const float swing = 0.3f * std::tanh (r.vibBreath * vib / 0.3f);
+            const float blown = push + swing;
+            const double corner = std::clamp ((double) r.darkHz * std::pow ((double) currentFreq / 440.0, (double) r.darkTrack)
+                                                  * std::exp ((double) (r.darkBreath * loose * blown)),
+                                              std::max (60.0, 0.35 * (double) currentFreq), std::min (20000.0, 0.45 * sr));   // lower would only turn the whole note down
+            // A note starts dark and opens as the breath fills it, the way a brass note does. A high note has
+            // little above its fundamental to hold back, so it opens nearly at once.
+            const double reach = std::clamp (std::log2 (corner / std::max (20.0, (double) currentFreq)) / 3.0 - 0.25, 0.0, 1.0);
+            darkPoleTo[k] = lowpassPole (sr, std::max (60.0, corner * std::pow (std::clamp ((double) opened, 0.2, 1.0), reach * (double) opening)));
+            // Keep the settled note's fundamental at its level, so only the tone darkens, then add the loudness.
+            const float a = lowpassPole (sr, corner), w = 2.0f * pi * currentFreq / (float) sr;
+            const float held = (1.0f + a * a - 2.0f * a * std::cos (w)) / ((1.0f - a) * (1.0f - a));   // 1 / |H(f0)| of both poles
+            darkGainTo[k] = held * std::exp (loose * loud / total * ((r.loudScale - 1.0f) * push + r.loudScale * swing));
+            if (envelope < 0.02f || darkPole[k] < 0.0f) { darkPole[k] = darkPoleTo[k]; darkGain[k] = darkGainTo[k]; }
+        }
     }
 
     // How fast the measured radiation's gain follows a new note. It can be over 30 dB
@@ -1533,7 +1574,9 @@ void WindVoice::render (float* out, int numSamples, const ControlFrame& c,
 
         // Air heard directly, mostly from jets.
         const float air = airBP.process (n);
-        y += airAmt * 0.09f * (envelope * pressure + 0.6f * chiffEnv * chiffAmt) * air * airPulse;
+        const float hissNow = airAmt * 0.09f * (envelope * pressure + 0.6f * chiffEnv * chiffAmt) * air * airPulse;
+        y += hissNow;
+        const float hissOut = ownPulse > 0.0f ? airBeside * airLP.process (hissNow) : 0.0f;
 
         y = outDC.process (outLP.process (y));
 
@@ -1569,16 +1612,26 @@ void WindVoice::render (float* out, int numSamples, const ControlFrame& c,
                         evenY[k] = dcFree;
                         yk += dcFree;
                     }
+                    if (radNow[k]->darkHz > 0.0f)
+                    {
+                        // Only the tone darkens; the air a flute sends past the edge stays as it is.
+                        darkPole[k] += (darkPoleTo[k] - darkPole[k]) * pressureCoef;
+                        darkGain[k] += (darkGainTo[k] - darkGain[k]) * pressureCoef;
+                        const float d = darkPole[k];
+                        darkA[k] = (1.0f - d) * (yk - hissOut) + d * darkA[k];
+                        darkB[k] = (1.0f - d) * darkA[k] + d * darkB[k];
+                        yk = darkGain[k] * darkB[k] + hissOut;
+                    }
                     for (auto& f : radFilter[k])
                         yk = f.process (yk);
                     radGain[k] += (radGainTarget[k] - radGain[k]) * (radGainTarget[k] < radGain[k] ? gainFall : gainRise);
                     yk *= radGain[k];
-                    if (live.on && radNow[k]->voiced)
+                    if (radNow[k]->darkHz > 0.0f || (live.on && radNow[k]->voiced))
                     {
-                        // At most 3 dB louder than the model, whatever the knobs make it play.
+                        // At most 3 dB (4.5 for one fitted at every loudness) louder than the model, whatever the knobs make it play.
                         live.powerIn[k]  += (y * y - live.powerIn[k]) * 0.0005f;
                         live.powerOut[k] += (yk * yk - live.powerOut[k]) * 0.0005f;
-                        const float allowed = 2.0f * live.powerIn[k] + 1.0e-7f;
+                        const float allowed = (radNow[k]->darkHz > 0.0f ? 2.8f : 2.0f) * live.powerIn[k] + 1.0e-7f;
                         if (live.powerOut[k] > allowed)
                             yk *= std::sqrt (allowed / live.powerOut[k]);
                     }

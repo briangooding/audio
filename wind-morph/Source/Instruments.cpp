@@ -322,10 +322,29 @@ const Radiation* findRadiation (const std::string& name, int soundVersion)
         r.lpHz = lpHz; r.lpQ = lpQ;
         return r;
     };
-    struct Entry { const char* name; Radiation r; float trimLow; std::array<float, 8> trimDb; int since = 4; float even = 0.0f, breathDb = -200.0f; bool voiced = false; float evenHigh = 0.0f; };
+    struct Entry { const char* name; Radiation r; float trimLow; std::array<float, 8> trimDb; int since = 4; float even = 0.0f, breathDb = -200.0f; bool voiced = false; float evenHigh = 0.0f;
+                   float darkHz = 0.0f, darkTrack = 0.0f, darkBreath = 0.0f, loudScale = 1.0f, vibBreath = 0.15f; };
     // Then the loudness trim: the first note it was measured at and the dB every 6 semitones up.
     //                                  high-pass    peak 1                 peak 2                 peak 3                 low-pass
     static const std::vector<Entry> table {
+        // <1.10>
+        { "Flute", make (250, 0.50f, 705, 5.4f, 1.01f, 1392, 3.9f, 3.00f, 3232, -7.2f, 3.00f, 7860, 0.50f), 60, { -0.5f, 0.4f, 0.3f, 0.8f, 0.6f, 0.2f, 0.1f, 0.1f }, 10, 0.94f, -200.0f, false, 1.15f,
+          1515, 0.53f, 1.62f, 1.10f, 0.58f },
+        { "Oboe", make (250, 0.50f, 305, -5.8f, 1.12f, 1288, 9.4f, 3.00f, 4291, 6.2f, 1.38f, 6770, 1.20f), 58, { -10.6f, -11.3f, -5.0f, -8.2f, -1.4f, 0.2f, -0.0f, -0.0f }, 10, 1.45f, -200.0f, false, 1.23f,
+          2829, -0.20f, 1.70f, 0.58f, 0.15f },
+        { "Clarinet", make (189, 0.50f, 222, 13.8f, 0.85f, 814, 6.9f, 1.52f, 3454, 7.9f, 2.97f, 11461, 1.20f), 50, { -1.3f, 0.0f, 0.0f, 0.9f, 0.4f, 0.1f, 0.0f, 0.5f }, 10, 0.53f, -200.0f, false, 0.18f,
+          4071, -0.01f, 3.95f, 1.20f, 0.15f },
+        { "Bassoon", make (156, 0.50f, 525, 18.0f, 1.67f, 1239, 11.7f, 3.00f, 4100, 18.0f, 0.48f, 5067, 1.20f), 34, { -17.0f, -11.8f, -11.7f, -7.1f, -9.1f, -5.7f, 0.5f, -0.3f }, 10, 1.49f, -200.0f, false, 0.0f,
+          1194, -0.20f, 1.55f, 0.52f, 0.15f },
+        { "Alto Sax", make (250, 0.50f, 610, -6.2f, 3.00f, 1042, -12.5f, 1.56f, 8000, 18.0f, 0.49f, 11072, 1.20f), 49, { -1.8f, -0.4f, -0.7f, 0.4f, 1.0f, 2.7f, 2.7f, 2.7f }, 10, 0.0f, -200.0f, false, 0.12f,
+          2400, -0.20f, 2.25f, 1.25f, -0.36f },
+        { "Trumpet", make (250, 0.50f, 247, -11.6f, 1.38f, 1473, 18.0f, 0.47f, 1949, -2.6f, 1.98f, 6842, 0.99f), 52, { -10.9f, -13.0f, -13.9f, -11.1f, -7.6f, -3.5f, -0.3f, -0.3f }, 10, 1.81f, -200.0f, false, 2.50f,
+          10086, -0.20f, 3.59f, 0.05f, 0.00f },
+        { "French Horn", make (250, 0.50f, 150, -11.7f, 0.50f, 655, 6.1f, 2.91f, 6982, 17.1f, 1.12f, 8823, 1.20f), 35, { 6.2f, 2.3f, -0.2f, -1.2f, 0.3f, 2.0f, 0.7f, 0.2f }, 10, 0.0f, -200.0f, false, 0.70f,
+          1120, -0.20f, 4.00f, 0.00f, 0.15f },
+        { "Trombone", make (250, 0.50f, 150, -8.9f, 0.40f, 956, 9.1f, 0.48f, 5311, 18.0f, 0.40f, 7853, 1.20f), 40, { 3.7f, 0.3f, -2.1f, -3.0f, -2.1f, -0.3f, 1.8f, 1.8f }, 10, 0.0f, -200.0f, false, 0.32f,
+          2895, -0.20f, 3.79f, 0.75f, 0.15f },
+        // </1.10>
         // Sound 1.9: the same filters, trimmed again now that the cones' even harmonics sound
         // (a newer sound's entry comes before an older one's).
         { "Oboe",        make (  69, 0.50f,  287, -18.0f, 0.40f, 1269,  13.4f, 0.63f, 4564,  17.7f, 0.40f, 12337, 1.20f), 58, { -6.2f, -4.9f, -4.8f, -2.1f, 0.3f, -0.0f, 0.1f, 0.1f }, 9 },
@@ -375,6 +394,8 @@ const Radiation* findRadiation (const std::string& name, int soundVersion)
             r.breathDb = e.breathDb;
             r.voiced = e.voiced;
             r.evenHigh = e.evenHigh;
+            r.darkHz = e.darkHz; r.darkTrack = e.darkTrack; r.darkBreath = e.darkBreath;
+            r.loudScale = e.loudScale; r.vibBreath = e.vibBreath;
             v.push_back (r);
         }
         return v;

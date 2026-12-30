@@ -167,6 +167,15 @@ struct Radiation
     // holes stop cancelling them. 0 = none.
     float evenHigh = 0.0f;
 
+    // Sound 1.10, fitted to recordings of soft, medium and loud notes. A soft note
+    // is darker: two one-pole low-passes whose corner follows the pitch and the
+    // breath (darkHz at A4 and usual breath, times (f / 440)^darkTrack and
+    // e^(darkBreath * push), push being the log of the breath over its usual
+    // amount). 0 = off, and the sound is exactly 1.9's.
+    float darkHz = 0.0f, darkTrack = 0.0f, darkBreath = 0.0f;
+    float loudScale = 1.0f;        // how much more (or less) the loudness follows the breath than in 1.9
+    float vibBreath = 0.15f;       // the vibrato's pulse in the breath (below 0: louder and brighter as the pitch dips)
+
     // Sound 1.6: true for a profile worked out from how the instrument is built,
     // for want of clean recordings; false for one fitted to recordings.
     bool voiced = false;
@@ -552,6 +561,10 @@ private:
 
     // Sound 1.9: how the breath shapes the level and brightness.
     float breathGain = 1.0f, highGain = 1.0f, breathLow = 0.0f, breathPole = 0.0f;
+    // Sound 1.10: how dark the breath makes each slot's tone (see Radiation::darkHz).
+    std::array<float, 2> darkA {}, darkB {}, darkPole {}, darkPoleTo {}, darkGain { 1.0f, 1.0f }, darkGainTo { 1.0f, 1.0f };
+    dsp::Biquad airLP;
+    float opened = 0.0f;           // how far the breath has filled the note, 0 to 1
     std::array<dsp::Biquad, 2> evenHP;                                          // for Radiation::evenHigh
 
     float halfSmooth = 0.0f, tuneSmooth = 0.0f, airFollow = 0.0f, dronePhase = 0.0f, droneEnv = 0.0f;
