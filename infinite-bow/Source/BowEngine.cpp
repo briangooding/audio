@@ -24,7 +24,7 @@ namespace
 
     // Sound 1.2. The recordings (University of Iowa guitar) wander far more as a note dies away;
     // a string that is kept going is steadier, so these are set by ear-sized guesses, not fitted.
-    constexpr double driftCents = 0.8, wanderBase = 0.12, wanderPerOctave = 0.12, lockRate = 9.0, brightEdge = 2600.0, bloomDb = 9.0;
+    constexpr double driftCents = 0.15, wanderBase = 0.03, wanderPerOctave = 0.05, lockRate = 9.0, brightEdge = 4500.0, bloomDb = 15.0;
 
     /** Phase of the attack that gives this envelope level, so a note picked
         again during its release swells on from where it is. */
@@ -264,7 +264,7 @@ double BowEngine::naturalString (double x, double frequency, double pickPosition
         // on a string that is already singing starts part of the way there.
         const double growth = (1.6 + 1.6 * settings.intensity) * (settings.nylon ? 0.75 : 1.0);
         if (h.sinceNote < 0.06)
-            h.bloom += (std::min (h.bloom, 0.3) - h.bloom) * catchUp;
+            h.bloom += (std::min (h.bloom, 0.55) - h.bloom) * catchUp;
         else
             h.bloom += growth * h.bloom * (1.0 - h.bloom) * dt * 1.5;
         h.bloom = std::clamp (h.bloom, 0.03, 1.0);
@@ -297,17 +297,21 @@ double BowEngine::naturalString (double x, double frequency, double pickPosition
                 o.offset = std::clamp (o.offset + behind * lockRate * lockRate * 0.15 * dt / (2.0 * pi * f), -0.004, 0.004 + 1.5e-4 * n * n);
             }
 
+            // Driven, a string's harmonics fall into step with its pitch, so they don't beat.
+            else if (h.sinceNote > 0.45)
+                o.offset *= 1.0 - dt / 0.25;
+
             // What a magnet that keeps feeding the string settles on.
             const double comb = std::max (0.3, std::abs (std::sin (pi * n * pickPosition))) / std::max (0.3, std::sin (pi * pickPosition));
             const double airy = f / (brightEdge * (0.5 + brightness));
-            const double steady = std::pow (10.0, -tilt * std::log2 (n) / 20.0) * comb / (1.0 + airy * airy);
+            const double steady = std::pow (10.0, -tilt * std::log2 (n) * (1.0 - 0.3 * h.bloom) / 20.0) * comb / (1.0 + airy * airy);
             // Never far more than the bow could hold, and never a harmonic the guitar didn't have.
             const double own = std::clamp (o.level / reference, steady * 0.0005, steady * 6.0);
             const double keep = 1.0 - 0.3 * settled;
             const double lost = 1.0 / (1.0 + 0.5 * settled * airy * airy);
             // The harmonics bloom after the note does, the higher the later.
             const double late = smoothStep (h.bloom * 1.6 - 0.1 * std::min (n, 7.0));
-            const double open = n < 1.5 ? 1.0 : 1.0 + (0.5 + 0.9 * settings.intensity) * late;
+            const double open = n < 1.5 ? 1.0 : 1.0 + (0.9 + 2.2 * settings.intensity) * late;
             double a = fits ? std::pow (own, keep) * std::pow (steady, 1.0 - keep) * lost * open : 0.0;
 
             if (--o.wanderTime <= 0)
@@ -339,7 +343,7 @@ double BowEngine::naturalString (double x, double frequency, double pickPosition
         }
 
         // As loud as before, but a bright pick's harmonics, all in step, don't spike.
-        const double louder = std::pow (10.0, (bloomDb * (0.6 + 0.4 * settings.intensity)) * smoothStep (h.bloom) / 20.0);
+        const double louder = std::pow (10.0, (bloomDb * (0.6 + 0.4 * settings.intensity)) * smoothStep (h.bloom) / 20.0 - 0.2);     // starts under the pick
         const double norm = std::min (1.0 / std::sqrt (power), 2.1 / most);
         for (int k = 0; k < count; ++k)
         {
@@ -445,7 +449,11 @@ void BowEngine::process (const float* in, float* out, int numSamples) noexcept
         {
             belowCount = inputEnvelope < closeThreshold ? belowCount + 1 : 0;
 
-            if (belowCount > closeDelay)
+            // A string that fades by itself keeps singing for a while; one that is muted
+            // drops at once, and the note ends as it always did.
+            if (belowCount == 1)
+                fading = natural && slowEnvelope < 2.5 * inputEnvelope;
+            if (belowCount > (fading ? (int) (8.0 * sampleRate) : closeDelay))
                 gateOpen = false;
 
             if (! expressive)
@@ -480,26 +488,33 @@ void BowEngine::process (const float* in, float* out, int numSamples) noexcept
                     pickLevel = quickEnvelope;
                     levelTime = (int) (0.04 * sampleRate);
                     levelSkip = 0;
-                    harmonics.sinceNote = 0.0;
                     lastPeak = std::max (notePeak, 0.3 * lastPeak);
                     notePeak = quickEnvelope;
+                    sincePick = 0;
+                    mayFall = ! natural || stage == Stage::idle;    // the same note, picked again, plays on
                 }
             }
 
             ++sinceRise;
-            if (harmonics.sinceNote < 0.05)
+            ++sincePick;
+            if (sincePick < (int) (0.05 * sampleRate))
                 notePeak = std::max (notePeak, quickEnvelope);
 
             if (levelSkip > 0)
             {
                 if (--levelSkip == 0)
+                {
                     pickLevel = quickEnvelope;
+                    if (natural && sincePick < (int) (0.2 * sampleRate))
+                        pickLevel = std::max (pickLevel, 0.75 * notePeak);     // as hard as it was picked, however fast it fades
+                }
             }
             else if (levelTime > 0)
             {
                 --levelTime;
                 pickLevel = std::max (pickLevel, quickEnvelope);
-                noteLevel += (pickLevel - noteLevel) * levelMove;
+                if (mayFall || pickLevel > noteLevel)
+                    noteLevel += (pickLevel - noteLevel) * levelMove;
             }
             else if (gateOpen)
                 noteLevel += (quickEnvelope - noteLevel) * (quickEnvelope > noteLevel ? levelAttack : levelRelease);
@@ -520,7 +535,7 @@ void BowEngine::process (const float* in, float* out, int numSamples) noexcept
                 const double size = std::abs (jump);
                 const bool harmonic = std::abs (size - 1.0) < 0.05 || std::abs (size - 1.585) < 0.05 || std::abs (size - 2.0) < 0.05;
                 const bool correcting = jump < 0.0 && harmonics.sinceNote < 0.4;     // the first look can be an octave high
-                const bool picked = harmonics.sinceNote < 0.3 && notePeak > 0.12 * lastPeak;
+                const bool picked = sincePick < (int) (0.3 * sampleRate) && notePeak > 0.12 * lastPeak;
                 const bool struck = picked || sinceRise < (int) (0.3 * sampleRate);
                 if (size > 0.04 && ((harmonic && ! picked && ! correcting) || (size > 1.05 && ! struck) || quickEnvelope < 0.03 * notePeak || (! struck && quickEnvelope < 0.03 * lastPeak)))
                     targetLogFrequency = previousTarget;
@@ -536,7 +551,8 @@ void BowEngine::process (const float* in, float* out, int numSamples) noexcept
                 notePeak = quickEnvelope;
                 for (auto& o : harmonics.one)
                     o.offset = 0.0;
-                if (levelTime == 0)
+                mayFall = true;
+                if (levelTime == 0 || natural)
                 {
                     levelSkip = (int) (0.03 * sampleRate);
                     levelTime = (int) (0.04 * sampleRate);
@@ -581,8 +597,8 @@ void BowEngine::process (const float* in, float* out, int numSamples) noexcept
             double step = targetLogFrequency - logFrequency;
             if (natural)
             {
-                const double still = 5.0 / 1200.0;
-                step = std::abs (step) < still ? 0.02 * step : step - std::copysign (0.98 * still, step);
+                const double still = 7.0 / 1200.0;
+                step = std::abs (step) < still ? 0.004 * step : step - std::copysign (0.996 * still, step);
             }
             logFrequency += step * follow;
         }

@@ -175,7 +175,9 @@ private:
     double pickLevel = 0.0;             // the level of the newest pick, still being measured
     int levelTime = 0, levelSkip = 0;   // samples left to measure it, and to wait for the old note to clear
     double notePeak = 0.0, lastPeak = 0.0, slowEnvelope = 0.0;
-    int sinceRise = 0;   // sound 1.2: how loud this note's pick was, and the one before
+    int sinceRise = 0, sincePick = 0;       // samples since anything grew louder, and since a real pick
+    bool fading = false;                    // the input went quiet by itself, not by a hand on the strings
+    bool mayFall = true;                    // whether this pick may also lower the held level   // sound 1.2: how loud this note's pick was, and the one before
     double glideFrom = 0.0, glidePosition = 1.0;
 
     double dcCoefficient = 0.995;
