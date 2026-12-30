@@ -20,6 +20,13 @@ public:
     void prepare (double sampleRate);
     void reset();
 
+    /** Sound 1.1: only names a pitch that is really in the input. YIN finds the
+        period two notes share, which is often a note nobody played, so each
+        result is checked against the spectrum; when several strings ring it
+        keeps the current note if that is one of them, else takes the lowest.
+        Off, the tracker works exactly as in sound 1.0. */
+    void setChordAware (bool on) noexcept { chordAware = on; }
+
     /** Feeds one input sample. Returns true when a new analysis has run. */
     bool push (float sample) noexcept;
 
@@ -48,6 +55,26 @@ private:
     };
 
     void analyse() noexcept;
+    void accept (float estimate) noexcept;
+
+    // Sound 1.1.
+    bool fundamentalPresent (double hz) const noexcept;
+    void takeSpectrum() noexcept;
+    bool partialNear (double hz, double cents) const noexcept;
+    void chordFrame() noexcept;
+
+    static constexpr int spectrumSize = 2048;      // about 170 ms: long enough to tell a low third apart
+    static constexpr int maxPartials = 24;
+    struct Partial { double hz = 0.0; double level = 0.0; };
+
+    bool chordAware = false;
+    std::vector<double> spectrumRe, spectrumIm, spectrumWindow;
+    Partial partials[maxPartials];
+    int partialCount = 0;
+    int steadyFrames = 0, unclearFrames = 0, framesHeard = 0, lastLook = 0;
+    bool severalStrings = false;
+    float lastEstimate = 0.0f;
+    float falseEstimate = 0.0f;                    // a pitch the long look found nobody playing
 
     Biquad antiAlias[2];
     int decimation = 4, decimationCounter = 0;

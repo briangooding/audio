@@ -1,20 +1,22 @@
 #pragma once
 
-/** The same sources can build several versions of the plugin, each adding to
-    the one before (the same scheme as Photo Freq):
+/** Infinite Bow is one plugin, numbered 1.x.x, that updates in place. Each release
+    that changes the sound adds a sound version; every project saves the one it was
+    made with and keeps playing it. Older sounds stay identical, sample for sample.
 
-    0  Infinite Bow   string sustainer: pitch-tracked bowed string with
-                      Placement, Intensity, Swell, Harmonic, Glide,
-                      Sensitivity, Release, Output and Wet/Dry.
+    1.0  the original (also shipped as 0.1.0; projects from then have no version saved)
+    1.1  names only notes that are really played on chords, follows each pick's
+         loudness, and Glide is the whole time a slide takes
 */
-#ifndef IB_VARIANT
- #define IB_VARIANT 0
-#endif
-
 namespace PluginConfig
 {
     constexpr const char* displayName = "Infinite Bow";
 
-    /** Root tag of the saved state; a new version gets its own. */
+    /** Root tag of the saved state. Never change it. */
     constexpr const char* stateType = "InfiniteBow";
+
+    /** The sound versions (index = BowSettings::sound), and the newest. */
+    constexpr const char* soundNames[] { "1.0", "1.1" };
+    constexpr const char* soundNotes[] { "the original", "chords, dynamics, glide" };
+    constexpr int latestSound = 1;
 }

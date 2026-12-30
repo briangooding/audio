@@ -2,7 +2,7 @@ cmake_minimum_required(VERSION 3.22)
 
 set(CMAKE_OSX_DEPLOYMENT_TARGET "10.15" CACHE STRING "Minimum macOS version")
 
-project(InfiniteBow VERSION 0.1.0 LANGUAGES C CXX)
+project(InfiniteBow VERSION 1.1.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -26,9 +26,9 @@ FetchContent_MakeAvailable(JUCE)
 
 set(IB_FORMATS VST3 Standalone)
 
-# Every version of the plugin is built from the same sources; IB_VARIANT selects
-# which one (see Source/PluginConfig.h). Each has its own plugin code and bundle
-# id, so a host lists them as separate effects and old projects keep working.
+# One plugin, numbered 1.x.x, that updates in place: never change its name, plugin
+# code or bundle id. A change to the sound is a new sound version (see
+# Source/PluginConfig.h), so old projects keep the sound they were made with.
 function(ib_add_plugin target product_name plugin_code bundle_id variant)
     juce_add_plugin(${target}
         PRODUCT_NAME              "${product_name}"
@@ -89,4 +89,15 @@ if(IB_BUILD_TESTS)
         juce::juce_audio_utils
         juce::juce_recommended_config_flags)
     add_dependencies(InfiniteBowHostCheck InfiniteBow_VST3)
+
+    # Moves an earlier build's saved projects into this one and compares the sound, sample for sample.
+    juce_add_console_app(InfiniteBowCompatCheck)
+    target_sources(InfiniteBowCompatCheck PRIVATE Tests/CompatCheck.cpp)
+    target_compile_definitions(InfiniteBowCompatCheck PRIVATE
+        JUCE_PLUGINHOST_VST3=1
+        JUCE_WEB_BROWSER=0
+        JUCE_USE_CURL=0)
+    target_link_libraries(InfiniteBowCompatCheck PRIVATE
+        juce::juce_audio_utils
+        juce::juce_recommended_config_flags)
 endif()

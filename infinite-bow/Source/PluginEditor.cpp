@@ -271,6 +271,19 @@ InfiniteBowEditor::InfiniteBowEditor (InfiniteBowProcessor& p)
     steelButton.onClick = [this] { setStrings (false); };
     nylonButton.onClick = [this] { setStrings (true); };
 
+    soundLabel.setText ("Sound", juce::dontSendNotification);
+    soundLabel.setColour (juce::Label::textColourId, dimText);
+    soundLabel.setJustificationType (juce::Justification::centredRight);
+    addAndMakeVisible (soundLabel);
+    for (int v = PluginConfig::latestSound; v >= 0; --v)
+        soundBox.addItem (juce::String (PluginConfig::soundNames[v]) + ": " + PluginConfig::soundNotes[v], v + 1);
+    soundBox.setTitle ("Sound version");
+    soundBox.setTooltip ("Sound: which version of Infinite Bow this project plays like. Every project keeps the sound it was made with, "
+                         "so updating the plugin never changes a finished song. Choose the newest to bring an older project up to date.");
+    soundBox.setSelectedId (processor.getSoundVersion() + 1, juce::dontSendNotification);
+    soundBox.onChange = [this] { processor.setSoundVersion (soundBox.getSelectedId() - 1); };
+    addAndMakeVisible (soundBox);
+
     setSize (editorWidth, editorHeight);
     timerCallback();
     startTimerHz (30);
@@ -374,6 +387,7 @@ void InfiniteBowEditor::timerCallback()
     const bool nylon = processor.apvts.getRawParameterValue ("strings")->load() > 0.5f;
     steelButton.setToggleState (! nylon, juce::dontSendNotification);
     nylonButton.setToggleState (nylon, juce::dontSendNotification);
+    soundBox.setSelectedId (processor.getSoundVersion() + 1, juce::dontSendNotification);
 
     stringView.refresh();
 
@@ -395,7 +409,7 @@ void InfiniteBowEditor::paint (juce::Graphics& g)
 
     g.setColour (dimText);
     g.setFont (juce::FontOptions (13.0f));
-    g.drawText (processor.apvts.getRawParameterValue ("strings")->load() > 0.5f ? "acoustic string sustainer" : "magnetic string sustainer", header.withTrimmedLeft (150), juce::Justification::centredLeft);
+    g.drawText (juce::String ("v") + JucePlugin_VersionString, header.withTrimmedLeft (130).withWidth (80), juce::Justification::centredLeft);
 
     for (const auto& group : groups)
     {
@@ -419,7 +433,10 @@ void InfiniteBowEditor::resized()
     header.removeFromRight (24);
     nylonButton.setBounds (header.removeFromRight (72).withSizeKeepingCentre (72, 28));
     steelButton.setBounds (header.removeFromRight (72).withSizeKeepingCentre (72, 28));
-    stringsLabel.setBounds (header.removeFromRight (70).withSizeKeepingCentre (70, 28));
+    stringsLabel.setBounds (header.removeFromRight (62).withSizeKeepingCentre (62, 28));
+    header.removeFromRight (12);
+    soundBox.setBounds (header.removeFromRight (190).withSizeKeepingCentre (190, 28));
+    soundLabel.setBounds (header.removeFromRight (56).withSizeKeepingCentre (56, 28));
 
     stringView.setBounds (area.removeFromTop (displayHeight));
     area.removeFromTop (12);

@@ -174,6 +174,11 @@ void BowEngine::reset()
     inputEnvelope = noteLevel = 0.0;
     gateOpen = false;
     belowCount = 0;
+    quickEnvelope = quietest[0] = quietest[1] = pickLevel = 0.0;
+    quietTime = 0;
+    levelTime = levelSkip = 0;
+    glideFrom = 0.0;
+    glidePosition = 1.0;
 
     for (auto& f : body)
         f.reset();
@@ -258,6 +263,14 @@ void BowEngine::process (const float* in, float* out, int numSamples) noexcept
     const double octaveMix = std::sin (s.harmonic * pi * 0.5);
     const double maxFrequency = sampleRate * 0.2;
 
+    // Sound 1.1.
+    const bool expressive = s.sound >= 1;
+    tracker.setChordAware (expressive);
+    const double quickRelease = timeCoefficient (25.0, sampleRate);
+    const double levelMove = timeCoefficient (15.0, sampleRate);
+    const double follow = timeCoefficient (10.0, sampleRate);
+    const double glideStep = s.glideMs > 0.0f ? 1000.0 / (s.glideMs * sampleRate) : 1.0;
+
     for (int i = 0; i < numSamples; ++i)
     {
         const float x = in[i];
@@ -283,17 +296,71 @@ void BowEngine::process (const float* in, float* out, int numSamples) noexcept
             if (belowCount > closeDelay)
                 gateOpen = false;
 
-            noteLevel += (inputEnvelope - noteLevel) * (inputEnvelope > noteLevel ? levelAttack : levelRelease);
+            if (! expressive)
+                noteLevel += (inputEnvelope - noteLevel) * (inputEnvelope > noteLevel ? levelAttack : levelRelease);
+        }
+
+        if (expressive)
+        {
+            // Each pick sets the level the bow then holds, so a soft note after a loud
+            // one stays soft. A pick is a clear rise in level (or a new pitch, below).
+            quickEnvelope += (magnitude - quickEnvelope) * (magnitude > quickEnvelope ? envAttack : quickRelease);
+            quietest[0] = std::min (quietest[0], quickEnvelope);
+            if (--quietTime <= 0)
+            {
+                quietTime = (int) (0.012 * sampleRate);
+                quietest[1] = quietest[0];
+                quietest[0] = quickEnvelope;
+            }
+
+            if (gateOpen && quickEnvelope > threshold && quickEnvelope > 2.0 * std::min (quietest[0], quietest[1]))
+            {
+                quietest[0] = quietest[1] = quickEnvelope;
+                pickLevel = quickEnvelope;
+                levelTime = (int) (0.04 * sampleRate);
+                levelSkip = 0;
+            }
+
+            if (levelSkip > 0)
+            {
+                if (--levelSkip == 0)
+                    pickLevel = quickEnvelope;
+            }
+            else if (levelTime > 0)
+            {
+                --levelTime;
+                pickLevel = std::max (pickLevel, quickEnvelope);
+                noteLevel += (pickLevel - noteLevel) * levelMove;
+            }
+            else if (gateOpen)
+                noteLevel += (quickEnvelope - noteLevel) * (quickEnvelope > noteLevel ? levelAttack : levelRelease);
         }
 
         // Pitch.
         if (tracker.push (x) && tracker.isVoiced() && gateOpen
              && tracker.getDetectionCount() > detectionsAtGateOpen)
         {
+            const double previousTarget = targetLogFrequency;
             targetLogFrequency = std::log2 (tracker.getFrequency());
 
+            if (expressive && hasPitch && std::abs (targetLogFrequency - previousTarget) > 0.04)
+            {
+                // A new note, by pick or by finger. By now the old one has mostly left the
+                // input's level too; let it clear, then measure.
+                glideFrom = logFrequency;
+                glidePosition = 0.0;
+                if (levelTime == 0)
+                {
+                    levelSkip = (int) (0.03 * sampleRate);
+                    levelTime = (int) (0.04 * sampleRate);
+                }
+            }
+
             if (stage == Stage::idle || ! hasPitch)
+            {
                 logFrequency = targetLogFrequency;
+                glidePosition = 1.0;
+            }
 
             hasPitch = true;
 
@@ -311,7 +378,16 @@ void BowEngine::process (const float* in, float* out, int numSamples) noexcept
             }
         }
 
-        logFrequency += (targetLogFrequency - logFrequency) * glide;
+        if (! expressive)
+            logFrequency += (targetLogFrequency - logFrequency) * glide;
+        else if (glidePosition < 1.0)
+        {
+            // Glide is the whole time the slide takes, not a time constant.
+            glidePosition = std::min (1.0, glidePosition + glideStep);
+            logFrequency = glideFrom + (targetLogFrequency - glideFrom) * smoothStep (glidePosition);
+        }
+        else
+            logFrequency += (targetLogFrequency - logFrequency) * follow;   // vibrato and bends
 
         // Envelope.
         switch (stage)

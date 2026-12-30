@@ -64,6 +64,8 @@ private:
     StringView stringView;
     juce::ToggleButton tooltipsButton { "Tooltips" };
     juce::Label stringsLabel;
+    juce::Label soundLabel;
+    juce::ComboBox soundBox;
     juce::TextButton steelButton { "Steel" }, nylonButton { "Nylon" };
     std::unique_ptr<juce::TooltipWindow> tooltipWindow;
 

@@ -133,6 +133,7 @@ BowSettings InfiniteBowProcessor::readSettings() const noexcept
     s.sensitivityDb = sensitivity->load();
     s.releaseMs = release->load();
     s.nylon = strings->load() > 0.5f;
+    s.sound = soundVersion.load();
     return s;
 }
 
@@ -214,6 +215,7 @@ void InfiniteBowProcessor::getStateInformation (juce::MemoryBlock& destination)
 {
     auto state = apvts.copyState();
     state.setProperty ("tooltips", tooltipsEnabled, nullptr);
+    state.setProperty ("soundVersion", soundVersion.load(), nullptr);
 
     if (auto xml = state.createXml())
         copyXmlToBinary (*xml, destination);
@@ -227,6 +229,7 @@ void InfiniteBowProcessor::setStateInformation (const void* data, int size)
         {
             auto state = juce::ValueTree::fromXml (*xml);
             tooltipsEnabled = (bool) state.getProperty ("tooltips", true);
+            setSoundVersion ((int) state.getProperty ("soundVersion", 0));   // a project from before 1.1.0 has none
             apvts.replaceState (state);
         }
     }

@@ -14,6 +14,7 @@ struct BowSettings
     float glideMs = 30.0f;          // pitch slide between notes
     float sensitivityDb = -50.0f;   // input level that starts and keeps a note going
     float releaseMs = 600.0f;       // fade-out once the input stops
+    int sound = 1;                  // sound version: 0 = 1.0, 1 = 1.1 (chords, dynamics, Glide)
     bool nylon = false;             // false: steel strings, magnetic bow; true: nylon strings, acoustic driver
 };
 
@@ -132,6 +133,14 @@ private:
     double noteLevel = 0.0;             // peak level of the note, held through the sustain
     bool gateOpen = false;
     int belowCount = 0;
+
+    // Sound 1.1.
+    double quickEnvelope = 0.0;         // follows the input's level closely
+    double quietest[2] = {};            // its lowest in this and the last 12 ms: a pick rises faster than strings beat
+    int quietTime = 0;
+    double pickLevel = 0.0;             // the level of the newest pick, still being measured
+    int levelTime = 0, levelSkip = 0;   // samples left to measure it, and to wait for the old note to clear
+    double glideFrom = 0.0, glidePosition = 1.0;
 
     double dcCoefficient = 0.995;
 

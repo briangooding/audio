@@ -406,6 +406,81 @@ int main (int argc, char* argv[])
                "follows the guitar from A2 to D3: " + juce::String (first, 1) + " Hz then " + juce::String (second, 1) + " Hz");
     }
 
+    std::cout << "Sound 1.1: chords, dynamics and glide" << std::endl;
+    {
+        const auto note = [] (int midi) { return 440.0 * std::exp2 ((midi - 69) / 12.0); };
+
+        // Two notes at once: it bows one of them, never a pitch nobody played.
+        int chords = 0, right = 0;
+        juce::String wrong;
+        for (int root = 40; root <= 64; root += 4)
+            for (int interval : { 3, 4, 5, 7, 9 })
+            {
+                InfiniteBowProcessor p;
+                setParam (p, "mix", 100.0f);
+                setParam (p, "swell", 100.0f);
+                juce::AudioBuffer<float> in (2, (int) (2.6 * sr));
+                in.clear();
+                addPluck (in, sr, note (root), 0.05, 2.5, 0.35f);
+                addPluck (in, sr, note (root + interval), 0.06, 2.5, 0.35f);
+                const double hz = measurePitch (process (p, in, sr), sr, 1.2, 1.6);
+                const auto off = [&] (int midi) { return hz > 0.0 ? std::abs (1200.0 * std::log2 (hz / note (midi))) : 1.0e6; };
+                ++chords;
+                if (off (root) < 30.0 || off (root + interval) < 30.0) ++right;
+                else wrong << " " << root << "+" << interval << "=" << juce::String (hz, 1);
+            }
+        check (right == chords, juce::String (right) + " of " + juce::String (chords) + " two-note chords sound one of their notes" + wrong);
+
+        // A soft pick after a loud one stays soft.
+        for (int sound : { 0, 1 })
+        {
+            InfiniteBowProcessor p;
+            p.setSoundVersion (sound);
+            setParam (p, "mix", 100.0f);
+            juce::AudioBuffer<float> in (2, (int) (3.2 * sr));
+            in.clear();
+            addPluck (in, sr, 110.0, 0.05, 1.45, 0.5f);
+            addPluck (in, sr, 146.83, 1.55, 1.5, 0.05f);
+            const auto out = process (p, in, sr);
+            const double drop = 20.0 * std::log10 (rms (out, sr, 1.0, 1.4) / rms (out, sr, 2.2, 2.6));
+            check (sound == 0 ? drop < 2.0 : drop > 10.0 && drop < 26.0,
+                   juce::String ("sound ") + PluginConfig::soundNames[sound] + ": a pick 20 dB softer comes out " + juce::String (drop, 1) + " dB softer");
+        }
+
+        // Quick picking lands on every note.
+        {
+            InfiniteBowProcessor p;
+            setParam (p, "mix", 100.0f);
+            const int run[] { 57, 60, 62, 64, 67, 69, 67, 64, 62, 60, 57 };
+            juce::AudioBuffer<float> in (2, (int) (3.0 * sr));
+            in.clear();
+            for (int k = 0; k < 11; ++k)
+                addPluck (in, sr, note (run[k]), 0.5 + 0.125 * k, 0.125, 0.4f);
+            const auto out = process (p, in, sr);
+            int landed = 0;
+            for (int k = 1; k < 11; ++k)
+            {
+                const double end = 0.5 + 0.125 * (k + 1);
+                landed += std::abs (1200.0 * std::log2 (juce::jmax (1.0, measurePitch (out, sr, end - 0.04, end)) / note (run[k]))) < 40.0 ? 1 : 0;
+            }
+            check (landed >= 9, juce::String (landed) + " of 10 notes in tune by their end at eight notes a second");
+        }
+
+        // Two strings beating slowly must not pump the level.
+        {
+            InfiniteBowProcessor p;
+            setParam (p, "mix", 100.0f);
+            juce::AudioBuffer<float> in (2, (int) (3.6 * sr));
+            in.clear();
+            addPluck (in, sr, 110.0, 0.05, 3.5, 0.3f);
+            addPluck (in, sr, 110.0 * 1.012, 0.05, 3.5, 0.2f);
+            const auto out = process (p, in, sr);
+            double low = 1.0, high = 0.0;
+            for (double t = 1.0; t < 2.5; t += 0.1) { const double r = rms (out, sr, t, t + 0.1); low = std::min (low, r); high = std::max (high, r); }
+            check (high < 2.0 * low, "beating strings sustain steadily (" + db (high / low) + ")");
+        }
+    }
+
     std::cout << "Rough input" << std::endl;
     {
         InfiniteBowProcessor p;
@@ -453,6 +528,22 @@ int main (int argc, char* argv[])
 
         check (same && ! b.getTooltipsEnabled(), "all settings and the Tooltips switch survive save and load ("
                + juce::String ((int) state.getSize()) + " bytes)");
+
+        check (b.getSoundVersion() == PluginConfig::latestSound, "a new project plays the newest sound");
+        a.setSoundVersion (0);
+        a.getStateInformation (state);
+        b.setStateInformation (state.getData(), (int) state.getSize());
+        check (b.getSoundVersion() == 0, "a project on sound 1.0 stays on 1.0");
+        {
+            // A project saved before sound versions existed.
+            auto old = a.apvts.copyState();
+            old.removeProperty ("soundVersion", nullptr);
+            juce::MemoryBlock before;
+            juce::AudioProcessor::copyXmlToBinary (*old.createXml(), before);
+            InfiniteBowProcessor d;
+            d.setStateInformation (before.getData(), (int) before.getSize());
+            check (d.getSoundVersion() == 0, "a project from before 1.1.0 plays sound 1.0");
+        }
 
         auto* placement = b.apvts.getParameter ("placement");
         check (placement->getText (0.0f, 20) == "Bridge" && placement->getText (1.0f, 20) == "Neck",

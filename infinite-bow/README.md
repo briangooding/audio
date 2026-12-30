@@ -36,6 +36,29 @@ the string never stops. The plugin copies that loop:
 4. A swell envelope fades each note in, and the note ends when you mute the
    strings.
 
+### Versions
+
+Infinite Bow is one plugin, numbered 1.x.x, that updates in place. Every project saves the **sound version** it was made with and keeps
+it; the **Sound** menu in the header can move it to another. **Why:** an update then never changes a finished song.
+
+#### Infinite Bow 1.1.0
+
+Sound 1.1, for new instances. Projects made before it have no sound version saved and play sound 1.0, exactly as they did.
+
+- **Chords.** With two or more strings ringing it now bows a note that is really being played: the current one if it is
+  still there, otherwise usually the lowest. Sound 1.0 often found a pitch between them, or nothing. **Why:** two notes together repeat at a
+  period of their own, which belongs to neither, so each result is now checked against the spectrum. On 125 two-note chords (thirds to sixths, uneven
+  and slightly out of tune), sound 1.0 held a chord note on 1 and sound 1.1 on 117. A new chord takes about 0.2 s to be sorted out, and notes
+  a semitone or, low down, a tone apart can still give a pitch between them.
+- **Soft notes stay soft.** Each pick sets the level the bow holds. Sound 1.0 held the loudest note's level for about a minute. A softer
+  pick of the *same* note with no gap at all is not noticed.
+- **Glide is the whole slide.** The default 30 ms now takes 30 ms; it used to be a time constant, several times longer. With it, a new
+  note is in tune after about 80 ms instead of 110, and runs of eight to ten notes a second land on every note.
+
+#### Infinite Bow 1.0 (shipped as 0.1.0)
+
+The original.
+
 ## How to use
 
 Load the plugin in your DAW (see Getting the plugin under Deploy to download a build), then use the controls described below.
@@ -77,13 +100,13 @@ with the project.
 #### Playing tips
 
 - Play **single notes**. Like the real device it bows one string; on chords it
-  picks one note or holds the last clear one.
+  bows one of the notes (on sound 1.0, often a wrong pitch).
 - To stop a note, mute the strings (or stop the virtual instrument's note).
   With a virtual guitar the note fades out when the instrument's own note has
   faded below **Sensitivity**.
 - Legato playing (hammer-ons, slides) keeps the bow going and the pitch follows;
   set **Glide** to taste.
-- The pitch is found from about 45 ms of sound, so very fast runs will smear.
+- The pitch is found from about 45 ms of sound, so runs faster than about ten notes a second will smear.
   This matches the instrument: a magnetic bow is played slowly.
 
 ## Run locally
@@ -110,6 +133,7 @@ ALSA, X11 (Xext, Xrandr, Xinerama, Xcursor, Xcomposite), FreeType and Fontconfig
     build/InfiniteBowRenderTest_artefacts/Release/InfiniteBowRenderTest [output-dir]
     build/InfiniteBowRenderTest_artefacts/Release/InfiniteBowRenderTest my-guitar.wav output-dir
     build/InfiniteBowHostCheck_artefacts/Release/InfiniteBowHostCheck "build/InfiniteBow_artefacts/Release/VST3/Infinite Bow.vst3"
+    build/InfiniteBowCompatCheck_artefacts/Release/InfiniteBowCompatCheck "old/Infinite Bow.vst3" "build/InfiniteBow_artefacts/Release/VST3/Infinite Bow.vst3"
 
 The render test plays synthetic plucked notes (low E to high E, at 44.1, 48 and
 96 kHz) through the plugin and checks that it sustains them in tune and that
@@ -118,10 +142,12 @@ and saved state behave. Given an output folder it also writes `dry.wav`,
 `bowed-neck.wav`, `bowed-bridge.wav`, `bowed-nylon.wav` and screenshots of the
 editor; given a WAV of your own playing it writes `processed.wav` too. The
 host check loads the built VST3 the way a DAW would and plays a note through it.
+The compatibility check moves an earlier build's saved projects into the new one and requires
+identical samples; run it before each release, against every earlier one (the original: commit `f85d3b1`).
 
 ### Layout
 
-- `Source/PluginConfig.h` - which version is being built
+- `Source/PluginConfig.h` - the sound versions
 - `Source/PitchTracker.*` - finds the note being played (YIN method)
 - `Source/BowEngine.*` - the sustained string, Placement, swell, nylon body
 - `Source/PluginProcessor.*` - parameters, mixing, saved state

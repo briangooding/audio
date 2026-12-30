@@ -43,6 +43,10 @@ public:
     bool getTooltipsEnabled() const noexcept { return tooltipsEnabled; }
     void setTooltipsEnabled (bool on) noexcept { tooltipsEnabled = on; }
 
+    /** Which version's sound this project plays with (an index into PluginConfig::soundNames). */
+    int getSoundVersion() const noexcept { return soundVersion.load(); }
+    void setSoundVersion (int v) noexcept { soundVersion.store (juce::jlimit (0, PluginConfig::latestSound, v)); }
+
     juce::AudioProcessorValueTreeState apvts;
 
 private:
@@ -52,6 +56,7 @@ private:
     juce::AudioBuffer<float> wetBuffer;
     juce::SmoothedValue<float> wetGain, dryGain, outputGain;
     bool tooltipsEnabled = true;
+    std::atomic<int> soundVersion { PluginConfig::latestSound };
 
     std::atomic<float>* placement = nullptr;
     std::atomic<float>* intensity = nullptr;

@@ -21,9 +21,8 @@ or silently reset them, and a changed sound changes a finished mix). The user wa
 - CI builds, tests and ships only the current plugin, Windows only.
 - Document each minor version in its own section of that plugin's `README.md`.
 
-Wind Morph (since 1.5.0) and Photo Freq 3 (since 1.0.0) use this scheme. Infinite Bow still uses the older
-one (each change a new numbered plugin). Move it to this scheme the next time it changes, keeping its existing
-numbered plugins frozen so projects that use them keep loading.
+Wind Morph (since 1.5.0), Photo Freq 3 (since 1.0.0) and Infinite Bow (since 1.1.0) all use this scheme. Never add
+a new numbered plugin; the older numbered ones stay frozen so projects that use them keep loading.
 
 Each plugin's folder has a `CLAUDE.md` with the details. This file holds the main rules: if a folder's
 file disagrees, follow this one and fix that file.
