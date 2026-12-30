@@ -24,7 +24,7 @@ FetchContent_Declare(JUCE
     GIT_SHALLOW    TRUE)
 FetchContent_MakeAvailable(JUCE)
 
-set(WM_FORMATS VST3 Standalone)
+set(WM_FORMATS VST3)
 if(APPLE)
     list(APPEND WM_FORMATS AU)
 endif()

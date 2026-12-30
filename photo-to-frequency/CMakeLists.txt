@@ -24,7 +24,7 @@ FetchContent_Declare(JUCE
     GIT_SHALLOW    TRUE)
 FetchContent_MakeAvailable(JUCE)
 
-set(PTF_FORMATS VST3 Standalone)
+set(PTF_FORMATS VST3)
 if(APPLE)
     list(APPEND PTF_FORMATS AU)
 endif()

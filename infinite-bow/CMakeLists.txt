@@ -24,7 +24,7 @@ FetchContent_Declare(JUCE
     GIT_SHALLOW    TRUE)
 FetchContent_MakeAvailable(JUCE)
 
-set(IB_FORMATS VST3 Standalone)
+set(IB_FORMATS VST3)
 
 # One plugin, numbered 1.x.x, that updates in place: never change its name, plugin
 # code or bundle id. A change to the sound is a new sound version (see

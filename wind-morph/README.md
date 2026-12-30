@@ -165,7 +165,7 @@ next to the model, as a reference or as part of the sound:
   a note in its name has its pitch measured. Files with a note name are also
   checked against the audio, so a slightly out-of-tune recording still plays in
   tune.
-- **Ready-made samples** come with the download in *Reference Samples*, and are in
+- **Ready-made samples** are in the repository, not in the download, in
   [`reference-samples/`](reference-samples/): held notes for the dizi, xiao, shakuhachi, bansuri,
   duduk, ney, hulusi and bawu. Copy the instrument folders into
   `Documents/Wind Morph Samples`, press *Samples...* and reload, then turn on
@@ -702,9 +702,6 @@ The download is for Windows only; on macOS or Linux, build it (see Building).
    like the real flute has no lower notes. To play any key, set **Range** (beside
    the keyboard at the bottom) to **Any note**.
 
-To try it without a DAW, run `Wind Morph <version>.exe` from the extracted folder
-and pick your sound card and MIDI keyboard under **Options**, **Audio/MIDI Settings**.
-
 The window opens small enough for your screen and remembers the size you drag it to.
 
 ### Controls
@@ -868,13 +865,10 @@ with one of those.
 
 Every push that changes this folder builds Wind Morph for Windows
 (`.github/workflows/wind-morph.yml` at the repository root; it can also be run
-by hand from the **Actions** tab). The download holds `Wind Morph.vst3`, the
-standalone `Wind Morph <version>.exe`, a `Reference Samples` folder, and a `Demos`
-folder with recordings made by the test run. To install it, follow **Install and
+by hand from the **Actions** tab). The download holds only `Wind Morph.vst3`. To install it, follow **Install and
 make your first sound** under How to use. GitHub deletes old build downloads after
 a while; run the workflow again if none is left.
 
 The `.vst3` has no version in its name on purpose, so a new build replaces the old
 one instead of installing beside it (projects keep their sound). The build isn't
-signed with a developer certificate, so Windows may ask before running the
-standalone app the first time.
+signed with a developer certificate, so Windows may warn about the download.

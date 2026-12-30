@@ -11,7 +11,7 @@ plugin" rule applies here.
 - Projects save `soundVersion`. One without it is from before 1.1.0 and plays sound 1.0 (index 0).
 - Sound 1.1 (index 1): `PitchTracker::setChordAware`, and `expressive` in `BowEngine::process` (pick level, Glide as a total time).
 - A fix that never changes the sound is a patch version. The version is in `CMakeLists.txt`.
-- The download (`InfiniteBow-<version>-Windows`) and the standalone `.exe` in it carry the version; CI reads it
+- The download (`InfiniteBow-<version>-Windows`) carries the version and holds only the `.vst3`; CI reads the version
   from `CMakeLists.txt`. The `.vst3` file name never changes, so a new build replaces the installed one.
 - Before each release run `InfiniteBowCompatCheck` against every earlier release: all must be identical.
 - CI (`.github/workflows/infinite-bow.yml` at the repository root) builds, tests and ships only the

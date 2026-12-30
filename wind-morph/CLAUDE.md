@@ -5,8 +5,8 @@ updates in place** without breaking projects that already use it. It keeps the o
 `Wind Morph`, plugin code `Wmp1`, bundle ID `com.windmorph.plugin` and state type `WindMorph`: never change them.
 
 - The version is `project(WindMorph VERSION ...)` in `CMakeLists.txt`.
-- The download (`WindMorph-<version>-Windows`) and the standalone `.exe` in it carry that version; CI reads
-  it from `CMakeLists.txt`. The `.vst3` file name never changes, so a new build replaces the installed one.
+- The download (`WindMorph-<version>-Windows`) carries that version and holds only the `.vst3`; CI reads
+  the version from `CMakeLists.txt`. The `.vst3` file name never changes, so a new build replaces the installed one.
 - **Minor** (1.6.0, ...): any change to the sound. Add a new **sound version** (`soundNames` in
   `Source/PluginConfig.h`; bump `WM_VARIANT` only if code must be compiled out of the old builds, normally
   not) and gate the new behavior with `getSoundVersion() >= N` (processor) or a runtime flag/table entry
@@ -80,7 +80,7 @@ patch format, saved-state type or sound):
   after the waveguides (`breathLoudness`, `breathShine`; velocity 0.8 keeps 1.8's level). Cones read the bore at its full length
   (`reedFullGain`), with a lower low cut (`reedDC`) and a firmer start (`reedTongue`). `Radiation::evenHigh` gives the clarinet high even harmonics. `findRadiation` has `since = 9` entries (the same filters,
   new trims) **before** the older ones: the first match wins. All set by hand; never call them measured. No new parameters.
-- **`reference-samples/`** ship in the download, not inside the plugin. Only CC0 or CC BY recordings, with credit in
+- **`reference-samples/`** are in the repository only, not in the download or the plugin. Only CC0 or CC BY recordings, with credit in
   `CREDITS.md` (written by `make_reference.py`). Never Pianobook samples: its license forbids sharing or re-synthesis.
 
 The next sound change is **Wind Morph 1.10.0** (sound 1.10), in the same plugin.

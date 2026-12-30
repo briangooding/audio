@@ -27,7 +27,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      # Names the download and the standalone app after the version in CMakeLists.txt.
+      # Names the download after the version in CMakeLists.txt.
       - name: Read version
         run: |
           version=$(sed -n "s/^ptf_add_plugin(${PLUGIN_TARGET} .* \([0-9]*\.[0-9]*\.[0-9]*\))$/\1/p" CMakeLists.txt | tr -d '\r')
@@ -40,7 +40,7 @@ jobs:
       - name: Build
         run: >
           cmake --build build --config Release --parallel 4 --target
-          ${PLUGIN_TARGET}_VST3 ${PLUGIN_TARGET}_Standalone ${PLUGIN_TARGET}RenderTest PhotoToFrequencyHostCheck
+          ${PLUGIN_TARGET}_VST3 ${PLUGIN_TARGET}RenderTest PhotoToFrequencyHostCheck
 
       - name: Test
         run: |
@@ -52,10 +52,9 @@ jobs:
         run: |
           mkdir stage
           out="build/${PLUGIN_TARGET}_artefacts/Release"
+          # Only the plugin. The .vst3 keeps its name, so a new build replaces the installed one.
           cp -R "$out"/VST3/*.vst3 stage/
-          # The .vst3 keeps its name, so a new build replaces the installed one.
-          cp "$out/Standalone/${PLUGIN_NAME}.exe" "stage/${PLUGIN_NAME} ${PLUGIN_VERSION}.exe"
-          ls stage
+          ls -lR stage
 
       # The artifact is the zip itself, so the download has the plugin straight inside.
       - uses: actions/upload-artifact@v4
