@@ -222,6 +222,7 @@ private:
 #endif
 #if WM_VARIANT >= 5
     std::array<std::atomic<float>*, 2> refAttackParam {};
+    std::atomic<float>* breathLeanParam = nullptr;
     std::atomic<float>* dimoTensionParam = nullptr;
     std::atomic<int> soundVersion { PluginConfig::latestSound };
     void loadState (juce::ValueTree state, int sound);

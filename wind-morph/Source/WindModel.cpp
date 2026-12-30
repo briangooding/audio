@@ -72,7 +72,7 @@ namespace
     // it on every instrument, so only a roar, a crack or a collision ever reaches it.
     constexpr float jetCeiling = 2.2f, cylinderCeiling = 0.78f, coneCeiling = 1.05f, lipCeiling = 0.41f;
 
-    // Sound 1.10: the open pipe and the dimo.
+    // Sound 1.11: the open pipe and the dimo.
     constexpr float openNorm = 0.36f;        // brings it to the level of the jet it replaces
     constexpr float openPush = 0.12f;        // how much each swing of the jet adds to the wave
     constexpr float openAirHz = 1000.0f;     // a jet's turbulence is dark: its breath noise falls above this
@@ -352,6 +352,7 @@ void WindVoice::prepare (double sampleRate, uint32_t seed)
     airHz = 5200.0f;
     membraneBP.setBandPass (sr, 2100.0, 1.2);
     outLP.setLowPass (sr, std::min (15000.0, sr * 0.42), 0.6);
+    airLP.setLowPass (sr, std::min (15000.0, sr * 0.42), 0.6);
     outDC.r  = (float) std::exp (-2.0 * (double) pi * 12.0 / sr);
     jetDC.r  = (float) std::exp (-2.0 * (double) pi * 20.0 / sr);
     lipDC.r  = (float) std::exp (-2.0 * (double) pi * 20.0 / sr);
@@ -389,6 +390,11 @@ void WindVoice::reset()
     breathWob = wobTarget = onsetCents = dip = 0.0f;
     breathGain = highGain = 1.0f;
     breathLow = 0.0f;
+    darkA = darkB = darkPole = darkPoleTo = {};
+    darkGain = darkGainTo = { 1.0f, 1.0f };
+    airLP.reset();
+    leanGain = 1.0f;
+    opened = 0.0f;
     wobTimer = 0.0f;
     noteBreath = 1.0f;
     east = {};
@@ -503,7 +509,7 @@ void WindVoice::updateCoefficients (const ControlFrame& c) noexcept
         jetLen = std::max (1.5f, jetBoreLen * ratio);
     }
 
-    // The open pipe (sound 1.10). A wave comes back upright after one period, so
+    // The open pipe (sound 1.11). A wave comes back upright after one period, so
     // every harmonic resonates. The jet takes half a period to cross to the edge,
     // which feeds the fundamental and leaves the octave to the bore.
     if (modelWeight[openModel] > 0.0f)
@@ -1207,6 +1213,8 @@ void WindVoice::updateRadiation (const ControlFrame& c) noexcept
             f[2 + i].setPeak (sr, r->peakHz[i], r->peakQ[i], r->peakDb[i]);
         f[5].setLowPass (sr, r->lpHz, r->lpQ);
         evenHP[k].reset();
+        darkA[k] = darkB[k] = 0.0f;
+        darkPole[k] = -1.0f;   // jump to the new instrument's
         for (auto& b : f)
             b.reset();
         radPitch = -1000.0f;   // work out the loudness again, and jump straight to it
@@ -1246,6 +1254,90 @@ void WindVoice::updateRadiation (const ControlFrame& c) noexcept
     }
 }
 
+void WindVoice::alignSlots (const ControlFrame& c) noexcept
+{
+    // Each instrument's filter also shifts the fundamental in time, a low note's by up
+    // to half a period. Blended in a morph, A's and B's could then cancel. The one that
+    // is ahead passes two all-pass filters that hold it back by the difference, as far
+    // as that helps the whole tone and not just its fundamental.
+    const auto refitted = [this] (size_t k) { return radNow[k] != nullptr && (radNow[k]->darkHz > 0.0f || radNow[k]->openBore > 0.0f); };
+    const float blend = c.perf.openPipe && (refitted (0) || refitted (1))
+                            ? smoothStep (clamp01 (20.0f * std::min (c.slotWeight[0], c.slotWeight[1]))) : 0.0f;
+    if (! (blend > 0.0f))
+    {
+        for (auto& t : slotTurn)
+            t.on = t.wanted = false;
+        alignPitch = -1000.0f;
+        return;
+    }
+
+    const double w = 2.0 * (double) pi * (double) currentFreq / sr;
+    const auto phase = [this] (size_t k, double at)
+    {
+        double sum = 0.0;
+        if (radNow[k] == nullptr)
+            return sum;
+        const double cw = std::cos (at), sw = std::sin (at);
+        for (size_t i = 0; i < radFilter[k].size(); ++i)
+        {
+            double t = radFilter[k][i].phaseAt (cw, sw);
+            if (i < 2 && t < -0.1) t += 2.0 * (double) pi;   // a high-pass only leads
+            sum += t;
+        }
+        if (radNow[k]->darkHz > 0.0f && darkPole[k] > 0.0f)
+            sum -= 2.0 * std::atan2 ((double) darkPole[k] * sw, 1.0 - (double) darkPole[k] * cw);
+        return sum;
+    };
+    const float apart = (float) std::clamp (phase (0, w) - phase (1, w), -5.8, 5.8);   // how far A is ahead of B, radians
+    const auto poleFor = [this] (float lag)
+    {
+        const float g = std::tan (0.25f * lag) / std::tan (pi * currentFreq / (float) sr);
+        return (1.0f - g) / (1.0f + g);
+    };
+
+    if (std::abs (currentPitch - alignPitch) > 0.5f)
+    {
+        const bool snap = alignPitch < -100.0f;
+        alignPitch = currentPitch;
+        // What A and B share, harmonic by harmonic (1/k^2, as for the loudness), as they are and held back.
+        const double a = std::abs (apart) > 0.002f ? (double) poleFor (std::abs (apart)) : 1.0;
+        double as = 0.0, held = 0.0, all = 1.0e-12;
+        for (int h = 1; h <= 10 && h * w < 0.9 * (double) pi; ++h)
+        {
+            double gain = 1.0 / ((double) h * h * h * h);
+            for (size_t k = 0; k < 2; ++k)
+                if (radNow[k] != nullptr)
+                {
+                    double g = 1.0;
+                    for (const auto& f : radFilter[k])
+                        g *= f.powerAt (sr, h * w * sr / (2.0 * (double) pi));
+                    gain *= std::sqrt (g);
+                }
+            const double d = phase (0, h * w) - phase (1, h * w);
+            const double back = std::abs (apart) > 0.002f ? 4.0 * std::atan ((1.0 - a) / (1.0 + a) * std::tan (0.5 * h * w)) : 0.0;
+            as += gain * std::cos (d);
+            held += gain * std::cos (d - (apart > 0.0f ? back : -back));
+            all += gain;
+        }
+        alignWorthTo = smoothStep (clamp01 ((float) ((held - as) / all) * 5.0f));
+        if (snap)
+            alignWorth = alignWorthTo;
+    }
+    alignWorth += 0.03f * (alignWorthTo - alignWorth);
+
+    const float ahead = blend * alignWorth * apart;
+    for (size_t k = 0; k < 2; ++k)
+    {
+        auto& t = slotTurn[k];
+        const float lag = k == 0 ? ahead : -ahead;
+        t.wanted = lag > 0.002f;
+        if (t.wanted)
+            t.a = poleFor (lag);
+        else
+            t.on = false;
+    }
+}
+
 void WindVoice::render (float* out, int numSamples, const ControlFrame& c,
                         std::array<std::array<float, 128>, numWaveguides>& tuning) noexcept
 {
@@ -1282,10 +1374,28 @@ void WindVoice::render (float* out, int numSamples, const ControlFrame& c,
             breathTarget = std::min (breathTarget, 0.9f);
     }
 
+    // The Play page's breath: a third of it reaches the bore, so no note cracks, and the
+    // rest is added to the loudness and brightness below.
+    const float lean = c.perf.breathLean < 0.0f ? c.perf.breathLean : 0.3f * c.perf.breathLean;
+    if (lean != 0.0f)
+    {
+        const float before = breathTarget;
+        breathTarget = clamp01 (breathTarget * std::exp (0.35f * lean));
+        if (c.open > 0.0f && before <= 0.9f)
+            breathTarget = std::min (breathTarget, 0.9f);   // an open pipe would jump to its octave
+    }
+
     easternBlock (c, blockSeconds);
 
     // Pitch (control rate): glide, scoop, delayed vibrato and slow drift.
     float vib = 0.0f;
+    // Sound 1.10: a fitted instrument's vibrato pulses the breath its own way (below),
+    // after the bore, so it can't make the note crack.
+    float ownPulse = 0.0f;
+    for (size_t k = 0; k < 2; ++k)
+        if (radNow[k] != nullptr && radNow[k]->darkHz > 0.0f)
+            ownPulse += c.slotWeight[k];
+    const float pulse = ownPulse > 0.0f ? 0.15f * (1.0f - clamp01 (ownPulse)) : 0.15f;
     {
         float glideMs = east.on ? c.perf.glideMs * (1.0f + 3.0f * east.meend) : c.perf.glideMs;
         if (live.on)
@@ -1371,7 +1481,7 @@ void WindVoice::render (float* out, int numSamples, const ControlFrame& c,
         {
             const float pitch = currentPitch + c.pitchBend * c.perf.bendRange + scoop + vib * 0.45f + drift + extra;
             currentFreq = std::clamp (midiToHz (pitch), 16.0f, (float) (sr * 0.2));
-            breathTarget = clamp01 (breathTarget * (1.0f + 0.15f * vib));   // the breath pulses with the vibrato
+            breathTarget = clamp01 (breathTarget * (1.0f + pulse * vib));   // the breath pulses with the vibrato
         }
         else
         {
@@ -1380,7 +1490,7 @@ void WindVoice::render (float* out, int numSamples, const ControlFrame& c,
             const float pitch = currentPitch + c.pitchBend * c.perf.bendRange + scoop + vib * 0.45f * (1.0f - 0.75f * east.breathVib)
                               + drift * (1.0f - 0.6f * east.freeReed) + extra + ornament + slurOffset + 0.01f * east.tuneCents;
             currentFreq = std::clamp (midiToHz (pitch), 16.0f, (float) (sr * 0.2));
-            breathTarget = clamp01 (breathTarget * (1.0f + 0.15f * (1.0f + 2.0f * east.breathVib) * vib));
+            breathTarget = clamp01 (breathTarget * (1.0f + pulse * (1.0f + 2.0f * east.breathVib) * vib));
         }
     }
 
@@ -1552,12 +1662,20 @@ void WindVoice::render (float* out, int numSamples, const ControlFrame& c,
     const float airScale = openAirGain * (float) std::sqrt (sr / 48000.0), hissScale = lerp (1.0f, openHiss, c.open);   // as much air at any sample rate
     const float overblown = clamp01 ((breathTarget - 0.88f) / 0.10f);
     const float flowCoef = timeCoef (sr, 45.0f);
+    if (radiating)
+        alignSlots (c);
 
     const bool shaped = c.perf.dynamics;
+    const float leanTo = shaped ? 1.0f : std::exp (1.2f * lean);
+    if (envelope < 0.02f)
+        leanGain = leanTo;
+    const float airBeside = c.weights[0] / std::max (1.0e-6f, c.weights[0] + c.weights[1] + c.weights[2]);
     float gainTarget = 1.0f, highTarget = 1.0f;
     if (shaped)
     {
-        const float push = std::log (std::clamp (breathTarget / std::max (0.05f, p.breath * usualBreath * noteBreath), 0.1f, 1.5f));
+        float push = std::log (std::clamp (breathTarget / std::max (0.05f, p.breath * usualBreath * noteBreath), 0.1f, 1.5f));
+        if (lean != 0.0f)
+            push += 0.65f * lean;
         const float loose = 1.0f - 0.6f * east.freeReed;   // a free reed's loudness hardly follows the breath
         float loud = 0.0f, shine = 0.0f, total = 1.0e-6f;
         for (size_t m = 0; m < (size_t) numExciters; ++m)
@@ -1570,6 +1688,32 @@ void WindVoice::render (float* out, int numSamples, const ControlFrame& c,
         highTarget = std::exp (push * loose * shine / total);
         breathPole = lowpassPole (sr, 3.0 * (double) currentFreq);
         if (envelope < 0.02f) { breathGain = gainTarget; highGain = highTarget; }
+
+        const float opening = lerp (0.25f, 1.6f, c.weights[2] / total);   // brass most
+        if (envelope < 0.02f)
+            opened = 0.0f;
+        opened += (envelope - opened) * timeCoef (sr, 40.0f, numSamples);
+        for (size_t k = 0; k < 2; ++k)
+        {
+            if (radNow[k] == nullptr || radNow[k]->darkHz <= 0.0f)
+                continue;
+            const auto& r = *radNow[k];
+            // At most what the recordings' widest vibrato does to the breath, however deep it's set.
+            const float swing = 0.3f * std::tanh (r.vibBreath * vib / 0.3f);
+            const float blown = push + swing;
+            const double corner = std::clamp ((double) r.darkHz * std::pow ((double) currentFreq / 440.0, (double) r.darkTrack)
+                                                  * std::exp ((double) (r.darkBreath * loose * blown)),
+                                              std::max (60.0, 0.35 * (double) currentFreq), std::min (20000.0, 0.45 * sr));   // lower would only turn the whole note down
+            // A note starts dark and opens as the breath fills it, the way a brass note does. A high note has
+            // little above its fundamental to hold back, so it opens nearly at once.
+            const double reach = std::clamp (std::log2 (corner / std::max (20.0, (double) currentFreq)) / 3.0 - 0.25, 0.0, 1.0);
+            darkPoleTo[k] = lowpassPole (sr, std::max (60.0, corner * std::pow (std::clamp ((double) opened, 0.2, 1.0), reach * (double) opening)));
+            // Keep the settled note's fundamental at its level, so only the tone darkens, then add the loudness.
+            const float a = lowpassPole (sr, corner), w = 2.0f * pi * currentFreq / (float) sr;
+            const float held = (1.0f + a * a - 2.0f * a * std::cos (w)) / ((1.0f - a) * (1.0f - a));   // 1 / |H(f0)| of both poles
+            darkGainTo[k] = held * std::exp (loose * loud / total * ((r.loudScale - 1.0f) * push + r.loudScale * swing));
+            if (envelope < 0.02f || darkPole[k] < 0.0f) { darkPole[k] = darkPoleTo[k]; darkGain[k] = darkGainTo[k]; }
+        }
     }
 
     // How fast the measured radiation's gain follows a new note. It can be over 30 dB
@@ -1742,10 +1886,11 @@ void WindVoice::render (float* out, int numSamples, const ControlFrame& c,
 
         // Air heard directly, mostly from jets.
         const float air = airBP.process (n);
-        float breath = airAmt * 0.09f * (envelope * pressure + 0.6f * chiffEnv * chiffAmt) * air * airPulse;
+        float hissNow = airAmt * 0.09f * (envelope * pressure + 0.6f * chiffEnv * chiffAmt) * air * airPulse;
         if (c.open > 0.0f)
-            breath *= hissScale;
-        y += breath;
+            hissNow *= hissScale;
+        y += hissNow;
+        const float hissOut = ownPulse > 0.0f ? airBeside * airLP.process (hissNow) : 0.0f;
 
         y = outDC.process (outLP.process (y));
 
@@ -1781,19 +1926,41 @@ void WindVoice::render (float* out, int numSamples, const ControlFrame& c,
                         evenY[k] = dcFree;
                         yk += dcFree;
                     }
+                    if (radNow[k]->darkHz > 0.0f)
+                    {
+                        // Only the tone darkens; the air a flute sends past the edge stays as it is.
+                        darkPole[k] += (darkPoleTo[k] - darkPole[k]) * pressureCoef;
+                        darkGain[k] += (darkGainTo[k] - darkGain[k]) * pressureCoef;
+                        const float d = darkPole[k];
+                        darkA[k] = (1.0f - d) * (yk - hissOut) + d * darkA[k];
+                        darkB[k] = (1.0f - d) * darkA[k] + d * darkB[k];
+                        yk = darkGain[k] * darkB[k] + hissOut;
+                    }
                     for (auto& f : radFilter[k])
                         yk = f.process (yk);
                     radGain[k] += (radGainTarget[k] - radGain[k]) * (radGainTarget[k] < radGain[k] ? gainFall : gainRise);
                     yk *= radGain[k];
-                    if (live.on && (radNow[k]->voiced || radNow[k]->openBore > 0.0f))
+                    const bool open = radNow[k]->openBore > 0.0f, fitted = radNow[k]->darkHz > 0.0f;
+                    if (fitted || (live.on && (radNow[k]->voiced || open)))
                     {
-                        // At most 3 dB louder than the model (6 for an open pipe), whatever the knobs make it play.
+                        // At most 3 dB louder than the model (4.5 for one fitted at every loudness, 6 for an open pipe), whatever the knobs make it play.
                         live.powerIn[k]  += (y * y - live.powerIn[k]) * 0.0005f;
                         live.powerOut[k] += (yk * yk - live.powerOut[k]) * 0.0005f;
-                        const float allowed = (radNow[k]->voiced ? 2.0f : 4.0f) * live.powerIn[k] + 1.0e-7f;
+                        const float allowed = (fitted ? 2.8f : radNow[k]->voiced ? 2.0f : 4.0f) * live.powerIn[k] + 1.0e-7f;
                         if (live.powerOut[k] > allowed)
                             yk *= std::sqrt (allowed / live.powerOut[k]);
                     }
+                }
+                if (auto& t = slotTurn[k]; t.wanted)
+                {
+                    if (! t.on) { t.x1 = t.y1 = t.x2 = t.y2 = yk; t.on = true; }
+                    const float once = t.a * (yk - t.y1) + t.x1;
+                    t.x1 = yk;
+                    t.y1 = once;
+                    const float twice = t.a * (once - t.y2) + t.x2;
+                    t.x2 = once;
+                    t.y2 = twice;
+                    yk = twice;
                 }
                 s += c.slotWeight[k] * yk;
             }
@@ -1826,6 +1993,13 @@ void WindVoice::render (float* out, int numSamples, const ControlFrame& c,
             modelGain = 1.0f;
 
         y = (y * modelGain + yr) * levelGain * fadeGain;
+        if (leanTo != 1.0f || leanGain != 1.0f)
+        {
+            leanGain += (leanTo - leanGain) * pressureCoef;
+            if (std::abs (leanGain - leanTo) < 1.0e-6f)
+                leanGain = leanTo;
+            y *= leanGain;
+        }
 
         if (! std::isfinite (y))
         {
@@ -2243,7 +2417,7 @@ void WindEngine::render (float* out, int numSamples) noexcept
 
         if (perf.openPipe && perf.measured && perf.living)
         {
-            // Sound 1.10: how much of the jets' share of the sound comes from open pipes.
+            // Sound 1.11: how much of the jets' share of the sound comes from open pipes.
             float jets = 0.0f, open = 0.0f, drive = 0.0f, offset = 0.0f;
             for (size_t k = 0; k < 2; ++k)
             {

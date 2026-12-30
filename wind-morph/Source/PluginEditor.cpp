@@ -615,18 +615,19 @@ void SlotPanel::resized()
 #if WM_VARIANT >= 5
 //==============================================================================
 /** The playing surface: drag the puck left and right to morph from A to B, and
-    up and down to blow both instruments harder or softer. */
+    up and down to blow harder or softer than the notes ask for. */
 class MorphPad final : public juce::Component,
                        public juce::SettableTooltipClient
 {
 public:
     explicit MorphPad (WindMorphProcessor& p)
         : processor (p),
-          morph (*p.apvts.getParameter ("morph"), [this] (float v) { position = v; repaint(); })
+          morph (*p.apvts.getParameter ("morph"), [this] (float v) { position = v; repaint(); }),
+          breath (*p.apvts.getParameter ("breathLean"), [this] (float v) { lean = v; repaint(); })
     {
-        breath = { p.apvts.getParameter ("a_breath"), p.apvts.getParameter ("b_breath") };
-        setTooltip ("Drag left or right to morph from A to B. Drag up or down to blow both instruments harder or softer (the Breath knobs on the Shape page). At the very top a flute jumps to its octave.");
+        setTooltip ("Drag left or right to morph from A to B. Drag up to blow harder (louder and brighter), down to blow softer. Double-click for normal breath.");
         morph.sendInitialUpdate();
+        breath.sendInitialUpdate();
     }
 
     void setTheme (const Theme& th)  { theme = th; repaint(); }
@@ -665,11 +666,8 @@ public:
     void mouseDown (const juce::MouseEvent& ev) override
     {
         startY = ev.position.y;
-        for (size_t i = 0; i < 2; ++i)
-        {
-            startBreath[i] = breath[i]->getValue();
-            breath[i]->beginChangeGesture();
-        }
+        startLean = lean;
+        breath.beginGesture();
         morph.beginGesture();
         mouseDrag (ev);
     }
@@ -679,18 +677,18 @@ public:
         const auto area = travel();
         if (canMorph())
             morph.setValueAsPartOfGesture (juce::jlimit (0.0f, 1.0f, (ev.position.x - area.getX()) / area.getWidth()));
-        const float up = (startY - ev.position.y) / area.getHeight();
-        for (size_t i = 0; i < 2; ++i)
-            breath[i]->setValueNotifyingHost (juce::jlimit (0.0f, 1.0f, startBreath[i] + up));
+        const float up = 2.0f * (startY - ev.position.y) / area.getHeight();
+        breath.setValueAsPartOfGesture (juce::jlimit (-1.0f, 1.0f, startLean + up));
         repaint();
     }
 
     void mouseUp (const juce::MouseEvent&) override
     {
         morph.endGesture();
-        for (auto* v : breath)
-            v->endChangeGesture();
+        breath.endGesture();
     }
+
+    void mouseDoubleClick (const juce::MouseEvent&) override   { breath.setValueAsCompleteGesture (0.0f); }
 
 private:
     juce::Rectangle<float> travel() const   { return getLocalBounds().toFloat().reduced (60.0f, 52.0f); }
@@ -698,16 +696,14 @@ private:
     juce::Point<float> puckCentre() const
     {
         const auto area = travel();
-        const float v = 0.5f * (breath[0]->getValue() + breath[1]->getValue());
+        const float v = 0.5f + 0.5f * lean;
         return { area.getX() + area.getWidth() * position, area.getBottom() - area.getHeight() * v };
     }
 
     WindMorphProcessor& processor;
     Theme theme = Theme::creamsicle();
-    float position = 0.0f, startY = 0.0f;
-    std::array<juce::RangedAudioParameter*, 2> breath {};
-    std::array<float, 2> startBreath {};
-    juce::ParameterAttachment morph;
+    float position = 0.0f, startY = 0.0f, lean = 0.0f, startLean = 0.0f;
+    juce::ParameterAttachment morph, breath;
 };
 #endif
 
@@ -739,7 +735,7 @@ public:
           dimoTension (processor.apvts, "dimoTension", "Dimo",
                        "Dimo tension: how tightly the dizi's membrane is stretched. Looser buzzes more and lower, tighter is "
                        "cleaner and sweeter; 50% is the tension fitted to recordings. How much you hear of it is the Buzz knob on the Shape page. "
-                       "It works with sound 1.10 and an instrument that has a dimo (the dizi)."),
+                       "It works with sound 1.11 and an instrument that has a dimo (the dizi)."),
 #endif
           keyboard (processor.keyboardState, juce::MidiKeyboardComponent::horizontalKeyboard)
     {
@@ -786,7 +782,7 @@ public:
         styleCaption (soundLabel, 12.5f, true);
         soundLabel.setJustificationType (juce::Justification::centredRight);
         const char* what[] { "the original", "realism, references", "Eastern playing", "traditional ranges",
-                             "measured western", "measured Eastern", "living Eastern", "quicker attacks", "steadier starts", "breath dynamics, fuller reeds",
+                             "measured western", "measured Eastern", "living Eastern", "quicker attacks", "steadier starts", "breath dynamics, fuller reeds", "soft to loud",
                              "open-pipe flutes, living dimo" };
         for (int v = PluginConfig::latestSound; v >= 0; --v)
             soundBox.addItem (juce::String (PluginConfig::soundNames[v]) + ": " + what[v]
@@ -1497,7 +1493,7 @@ public:
         bool hasDimo = false;
         for (int s = 0; s < 2; ++s)
             hasDimo = hasDimo || processor.getSlotName (s) == "Dizi";
-        hasDimo = hasDimo && processor.getSoundVersion() >= 10;
+        hasDimo = hasDimo && processor.getSoundVersion() >= 11;
         dimoTension.setEnabled (hasDimo);
         dimoTension.setAlpha (hasDimo ? 1.0f : dimmed);
         tradition.slider.setTooltip (traditionTip + "\n\n" + traditionInfo.getText());

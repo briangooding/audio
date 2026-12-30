@@ -27,7 +27,7 @@ namespace wm
 
 enum class Exciter { jet = 0, reed = 1, lips = 2 };
 constexpr int numExciters = 3;
-constexpr int numWaveguides = 4;   // one per exciter, and the open pipe of sound 1.10's Eastern flutes
+constexpr int numWaveguides = 4;   // one per exciter, and the open pipe of sound 1.11's Eastern flutes
 
 /** One instrument, in the units the interface shows. */
 struct InstrumentParams
@@ -110,14 +110,19 @@ struct PerformanceParams
         harmonics fully. Off, the sound is exactly 1.7's. */
     bool  dynamics      = false;
 
-    /** Sound 1.10: the Eastern flutes are open pipes, which sound even and odd
+    /** Sound 1.11: the Eastern flutes are open pipes, which sound even and odd
         harmonics alike (before, the jet's tube reflected like a closed one and
         favored the odd ones), and the dizi's membrane is part of that pipe's wall:
         a stiffening oscillator that the pressure at its hole drives and that
         pushes back on the air. Only instruments whose Radiation says `openBore`
-        use it (and only with `living`). Off, the sound is exactly 1.9's. */
+        use it (and only with `living`). It also lines up A's and B's filters in a
+        morph (`alignSlots`). Off, the sound is exactly 1.10's. */
     bool  openPipe      = false;
     float membraneTension = 0.5f;  // 0..1 how tightly the dimo is stretched
+
+    /** The Play page's up and down: less breath (to -1) or more (to 1) than the
+        notes ask for, on every sound. 0 changes nothing at all. */
+    float breathLean    = 0.0f;
 };
 
 //==============================================================================
@@ -177,10 +182,19 @@ struct Radiation
     // holes stop cancelling them. 0 = none.
     float evenHigh = 0.0f;
 
-    // Sound 1.10: 1 for a flute whose bore is open at both ends (WindVoice::tickOpen),
+    // Sound 1.11: 1 for a flute whose bore is open at both ends (WindVoice::tickOpen),
     // how hard its jet is driven past the point where it just speaks (more = brighter),
     // and how far off the edge's centre it blows (more = stronger even harmonics).
     float openBore = 0.0f, jetDrive = 3.0f, jetOffset = 0.3f;
+
+    // Sound 1.10, western, fitted to recordings of soft, medium and loud notes. A soft note
+    // is darker: two one-pole low-passes whose corner follows the pitch and the
+    // breath (darkHz at A4 and usual breath, times (f / 440)^darkTrack and
+    // e^(darkBreath * push), push being the log of the breath over its usual
+    // amount). 0 = off, and the sound is exactly 1.9's.
+    float darkHz = 0.0f, darkTrack = 0.0f, darkBreath = 0.0f;
+    float loudScale = 1.0f;        // how much more (or less) the loudness follows the breath than in 1.9
+    float vibBreath = 0.15f;       // the vibrato's pulse in the breath (below 0: louder and brighter as the pitch dips)
 
     // Sound 1.6: true for a profile worked out from how the instrument is built,
     // for want of clean recordings; false for one fitted to recordings.
@@ -288,6 +302,12 @@ namespace dsp
 
         /** |H|^2 at a frequency (for working out a filter's effect on a tone). */
         double powerAt (double sr, double hz) const noexcept;
+        /** The phase it turns a frequency by, radians (z = e^(jw), its cosine and sine). */
+        double phaseAt (double c, double s) const noexcept
+        {
+            const double c2 = c * c - s * s, s2 = 2.0 * s * c;
+            return std::atan2 (-(b1 * s + b2 * s2), b0 + b1 * c + b2 * c2) - std::atan2 (-(a1 * s + a2 * s2), 1.0 + a1 * c + a2 * c2);
+        }
         void setBandPass (double sr, double f, double q) noexcept;
         void setHighPass (double sr, double f, double q) noexcept;
         void setLowPass (double sr, double f, double q) noexcept;
@@ -330,7 +350,7 @@ struct ControlFrame
     // Wind Morph 5: each slot's measured radiation, or null (none measured, or off).
     std::array<const Radiation*, 2> radiation {};
 
-    // Sound 1.10: how much of the jet's sound is an open pipe (0..1), and that pipe's jet.
+    // Sound 1.11: how much of the jet's sound is an open pipe (0..1), and that pipe's jet.
     float open = 0.0f, jetDrive = 3.0f, jetOffset = 0.3f;
 };
 
@@ -530,6 +550,10 @@ private:
     // Wind Morph 5: each slot's measured radiation filter, blended by the morph.
     std::array<std::array<dsp::Biquad, 6>, 2> radFilter;
     std::array<const Radiation*, 2> radNow {};
+    void alignSlots (const ControlFrame& c) noexcept;
+    float alignPitch = -1000.0f, alignWorth = 0.0f, alignWorthTo = 0.0f;
+    struct Turn { float a = 0.0f, x1 = 0.0f, y1 = 0.0f, x2 = 0.0f, y2 = 0.0f; bool wanted = false, on = false; };
+    std::array<Turn, 2> slotTurn {};                    // sound 1.11: keeps A's and B's filters in step at the fundamental
     std::array<float, 2> radGain { 1.0f, 1.0f }, radGainTarget { 1.0f, 1.0f };
     float radPitch = -1000.0f;
     std::array<float, 2> evenEnv {}, evenX {}, evenY {}, radBreath {};
@@ -581,9 +605,14 @@ private:
 
     // Sound 1.9: how the breath shapes the level and brightness.
     float breathGain = 1.0f, highGain = 1.0f, breathLow = 0.0f, breathPole = 0.0f;
+    // Sound 1.10: how dark the breath makes each slot's tone (see Radiation::darkHz).
+    std::array<float, 2> darkA {}, darkB {}, darkPole {}, darkPoleTo {}, darkGain { 1.0f, 1.0f }, darkGainTo { 1.0f, 1.0f };
+    dsp::Biquad airLP;
+    float leanGain = 1.0f;         // breathLean on the sounds from before 1.9, where breath is hardly heard
+    float opened = 0.0f;           // how far the breath has filled the note, 0 to 1
     std::array<dsp::Biquad, 2> evenHP;                                          // for Radiation::evenHigh
 
-    // Sound 1.10: the open pipe, and the membrane over a hole in its wall.
+    // Sound 1.11: the open pipe, and the membrane over a hole in its wall.
     dsp::Delay openBore, openJet;
     dsp::OnePoleLP openLoss, jetLag1, jetLag2, octaveLag1, octaveLag2, openAir;
     dsp::DCBlock openDC;

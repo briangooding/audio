@@ -80,21 +80,25 @@ patch format, saved-state type or sound):
   after the waveguides (`breathLoudness`, `breathShine`; velocity 0.8 keeps 1.8's level). Cones read the bore at its full length
   (`reedFullGain`), with a lower low cut (`reedDC`) and a firmer start (`reedTongue`). `Radiation::evenHigh` gives the clarinet high even harmonics. `findRadiation` has `since = 9` entries (the same filters,
   new trims) **before** the older ones: the first match wins. All set by hand; never call them measured. No new parameters.
-- **Wind Morph 1.10.0** (still `WM_VARIANT 5`): sound 1.10, behind `PerformanceParams::openPipe` and `Radiation::openBore`. Dizi, xiao, shakuhachi,
-  bansuri and ney run a fourth waveguide (`WindVoice::tickOpen`, `openModel`): a non-inverting loop one period long, a tanh jet with an offset, and two
-  one-pole lags in the jet (without them the even harmonics vanish). The dimo (`tickMembrane`) is a stiffening oscillator coupled to the bore; new
-  parameter `dimoTension` ("Dimo Tension", default 0.5, last in the layout). `findRadiation` has `since = 10` entries first. Every other instrument is
-  bit-identical to 1.9. An open pipe does not start by itself: the tongue starts it, and `wake` does when a held note morphs into it or the breath rises slowly. The jets and the dizi's and ney's filters were fitted to recordings (`tools/measure/fit_open.py`); the membrane, tonguing, noise and overblow constants were set by hand
-  against measurements. Keep `skinDamping` above about 0.12: below it the membrane turns to noise. The window is the Stage layout (Play and Shape pages);
-  its pad moves the morph and both instruments' `breath`.
 - **`reference-samples/`** are in the repository only, not in the download or the plugin. Only CC0 or CC BY recordings, with credit in
   `CREDITS.md` (written by `make_reference.py`). Never Pianobook samples: its license forbids sharing or re-synthesis.
 
-**Two sounds were written for 1.10 at the same time (2026-12-30); ask the user before releasing or merging either into `main`:**
+- **Wind Morph 1.10.0** (still `WM_VARIANT 5`): sound 1.10, chosen by `findRadiation` entries with `since = 10` (between the `<1.10>` marks, before the older ones); no
+  engine flag. `darkHz > 0` turns it on: two one-pole low-passes that follow pitch and breath, `loudScale`, `vibBreath`, and a guard of 4.5 dB over the model's level.
+  Flute, oboe, clarinet, bassoon, alto sax, trumpet, horn and trombone are **measured** (Iowa pp, mf and ff scales, `tools/measure/dynamics/`); how fast a note
+  opens (`opening`) is set by hand. Adds the parameter `breathLean` (-1 to 1, the Play page's up and down, last in the layout): it works on every
+  sound, and at 0 the output is bit-identical. It isn't the `Breath` knob, because from sound 1.9 breath is heard relative to that knob.
+  The window is the Stage layout (`MorphPad`, `showPage`, Play and Shape pages), decided by the user.
+- **Wind Morph 1.11.0** (still `WM_VARIANT 5`): sound 1.11, behind `PerformanceParams::openPipe` and `Radiation::openBore`. Dizi, xiao, shakuhachi,
+  bansuri and ney run a fourth waveguide (`WindVoice::tickOpen`, `openModel`): a non-inverting loop one period long, a tanh jet with an offset, and two
+  one-pole lags in the jet (without them the even harmonics vanish). The dimo (`tickMembrane`) is a stiffening oscillator coupled to the bore; new
+  parameter `dimoTension` ("Dimo Tension", default 0.5, last in the layout). `findRadiation` has `since = 11` entries first. Every instrument but these five and the horn is
+  bit-identical to 1.10. An open pipe does not start by itself: the tongue starts it, and `wake` does when a held note morphs into it or the breath rises slowly. The jets and the dizi's and ney's filters were fitted to recordings (`tools/measure/fit_open.py`); the membrane, tonguing, noise and overblow constants were set by hand
+  against measurements. Keep `skinDamping` above about 0.12: below it the membrane turns to noise.
+  The horn has its own `since = 11` entry: `loudScale` 0.8, chosen with `tools/measure/dynamics/span.py`, because 1.10's 0 left its high notes only 5 dB louder
+  from soft to loud, where the recordings have 8 to 9. `WindVoice::alignSlots` lines up A's and B's filters in a morph that has a flute or one of 1.10's
+  eight, only as far as it helps the whole tone. The Play page's `breathLean` never pushes an open pipe into its octave.
+  First built as 1.10.0 on `br/dreamy-edison-5606st`, and renumbered because another session released a different 1.10.0 first.
+- Offered to the user, not yet agreed: suggestions 3 to 5 of the Eastern flute list.
 
-- The Eastern open pipes above (branch `br/dreamy-edison-5606st`): asked for by the user, finished and tested, with the Stage window.
-- **Eight western instruments** fitted to the Iowa pp, mf and ff scales (branch `br/wind-morph-1.10-sound`, engine only): waiting for the user to
-  approve the before/after audio. It also uses `since = 10`. If the Eastern flutes are released first, it becomes sound 1.11 (Wind Morph 1.11.0); its engine changes
-  need merging with the ones above, plus the plugin wiring, tests, README and CompatCheck.
-- Offered to the user, not yet agreed: suggestions 3 to 5 of the Eastern list.
-- A push that changes `wind-morph/` starts a build, so put `[skip ci]` in the message of a commit that only changes notes.
+The next sound change is **Wind Morph 1.12.0** (sound 1.12), in the same plugin. Ideas left: recordings for piccolo and recorder, the lowest horn notes' start.

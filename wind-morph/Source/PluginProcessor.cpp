@@ -192,7 +192,10 @@ juce::AudioProcessorValueTreeState::ParameterLayout WindMorphProcessor::createPa
     for (int slot = 0; slot < 2; ++slot)
         layout.add (std::make_unique<juce::AudioParameterBool> (juce::ParameterID (slotPrefix (slot) + "refAttack", 6),
                                                                 juce::String (slot == 0 ? "A " : "B ") + "Model Attacks", false));
-    // Sound 1.10: how tightly the dizi's membrane is stretched. 50% is the tension fitted to the recordings.
+    // 1.10.0: the Play page's up and down. In the middle it changes nothing, on any sound.
+    layout.add (std::make_unique<juce::AudioParameterFloat> (juce::ParameterID ("breathLean", 7), "Breath (Play page)",
+                                                             juce::NormalisableRange<float> (-1.0f, 1.0f), 0.0f));
+    // Sound 1.11: how tightly the dizi's membrane is stretched. 50% is the tension fitted to the recordings.
     layout.add (std::make_unique<juce::AudioParameterFloat> (juce::ParameterID (id::dimoTension, 10), "Dimo Tension",
                                                              juce::NormalisableRange<float> (0.0f, 1.0f), 0.5f, percent));
 #endif
@@ -239,6 +242,7 @@ WindMorphProcessor::WindMorphProcessor()
 #if WM_VARIANT >= 5
     for (int slot = 0; slot < 2; ++slot)
         refAttackParam[(size_t) slot] = apvts.getRawParameterValue (slotPrefix (slot) + "refAttack");
+    breathLeanParam = apvts.getRawParameterValue ("breathLean");
     dimoTensionParam = apvts.getRawParameterValue (id::dimoTension);
 #endif
 
@@ -451,7 +455,8 @@ void WindMorphProcessor::applyPatchTree (const juce::ValueTree& patch)
     // Nor one from before 1.6.0 of this.
     setParam ("a_refAttack", 0.0f);
     setParam ("b_refAttack", 0.0f);
-    setParam (id::dimoTension, 0.5f);   // nor one from before 1.10.0 of this
+    setParam ("breathLean", 0.0f);
+    setParam (id::dimoTension, 0.5f);   // nor one from before 1.11.0 of this
 #endif
     for (const auto& v : patch)
         if (v.hasType ("PARAM"))
@@ -742,7 +747,8 @@ void WindMorphProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::M
     perf.poised = sound >= 8;
     perf.dynamics = sound >= 9;
 #if WM_VARIANT >= 5
-    perf.openPipe = sound >= 10;
+    perf.breathLean = breathLeanParam->load();
+    perf.openPipe = sound >= 11;
     perf.membraneTension = dimoTensionParam->load();
 #endif
     engine.setPerformance (perf);

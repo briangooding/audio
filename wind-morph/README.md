@@ -128,7 +128,8 @@ that an older sound doesn't have are greyed out on it.
 | 1.7 | Wind Morph 1.7.0 | Quicker attacks on every instrument, most on low notes, and far fewer that blare or crack |
 | 1.8 | Wind Morph 1.8.0 | Steadier starts: no click on re-tongued notes, repeated low notes in tune, smoother slow attacks, fuller morphs |
 | 1.9 | Wind Morph 1.9.0 | Breath you can hear: playing harder is louder and brighter on every instrument, flutes most of all; fuller sax, oboe, bassoon, suona and shehnai; a less sterile clarinet |
-| 1.10 | Wind Morph 1.10.0 | Dizi, xiao, shakuhachi, bansuri and ney rebuilt as open pipes; a dizi membrane (dimo) that is driven by the air in the tube, with a tension knob |
+| 1.10 | Wind Morph 1.10.0 | Flute, oboe, clarinet, bassoon, alto sax, trumpet, horn and trombone fitted to recordings from soft to loud: darker soft notes, a fuller flute, vibrato that moves the breath |
+| 1.11 | Wind Morph 1.11.0 | Dizi, xiao, shakuhachi, bansuri and ney rebuilt as open pipes; a dizi membrane (dimo) that is driven by the air in the tube, with a tension knob; the horn's high notes follow the breath more |
 
 **Before 1.5.0** each version was a separate plugin (Wind Morph, Wind Morph 2
 to 5). Projects made with those keep working:
@@ -364,7 +365,7 @@ Their Wind Morph 4 sound is unchanged (checked bit for bit).
 
 **Not yet matched:** attacks (real notes speak in 10 to 100 ms at the low end
 where the model takes 100 to 600 ms; shortened in 1.7.0 and 1.8.0, below), the clarinet's harmonic balance, and soft
-dynamics (the recordings are all ff). Sound 1.9 improves the last two by hand, not from recordings.
+dynamics (the recordings are all ff). Sound 1.9 improves the last two by hand, and sound 1.10 fits them to soft, medium and loud recordings.
 
 The source recordings are the University of Iowa Electronic Music Studios'
 Musical Instrument Samples (free for any use). They are not part of this
@@ -686,14 +687,48 @@ old harmonics; only their loudness was trimmed again.
 
 #### Wind Morph 1.10.0
 
-The Eastern flutes sound less artificial, the dizi most of all, and the window has a new layout. Projects on older sounds
-don't change; choose 1.10 in the **Sound** menu to move one to it. Every other instrument is bit-identical to 1.9.
+Sound 1.10 makes eight Western instruments sound closer to real ones at every loudness, and the plugin gets a new window.
+Projects on older sounds don't change; choose 1.10 in the **Sound** menu to move one to it.
+
+**The new window.** The **Play** page is one large surface: drag the puck left and right to morph from A to B, up to blow harder
+(louder and brighter) and down to blow softer. The middle is normal breath; double-click to go back to it. It works on every sound version
+and can be automated as **Breath (Play page)**. The knobs for A and B are on the **Shape A and B** page.
+
+**Fitted from soft to loud.** The filters of 1.4 came from loud (ff) notes only. Sound 1.10 is fitted to the University of Iowa's soft, medium and
+loud (pp, mf, ff) scales, on every second note, and checked on the notes in between:
+
+- **Darker soft notes.** A soft real note loses far more of its upper harmonics than of its fundamental. The tone now follows the breath the same
+  way, and a brass note starts dark and opens as the breath fills it.
+- **A fuller flute.** The model's flute had almost no even harmonics: its second was about 33 dB too weak, which made it hollow.
+- **Vibrato of its own.** A flute's vibrato pulses the breath as well as the pitch. A sax brightens as its pitch dips. A trumpet's moves the pitch alone.
+  The other five had no vibrato recordings and keep a light pulse in the breath.
+
+Distance from the recordings, in dB per harmonic (lower is closer), sound 1.9 -> 1.10:
+
+| Instrument | Soft | Medium | Loud |
+| --- | --- | --- | --- |
+| Flute | 17 -> 6 | 18 -> 6 | 16 -> 6 |
+| Oboe | 15 -> 6 | 11 -> 7 | 10 -> 6 |
+| Clarinet | 16 -> 9 | 10 -> 7 | 9 -> 6 |
+| Bassoon | 10 -> 6 | 10 -> 7 | 10 -> 9 |
+| Alto Sax | 16 -> 8 | 9 -> 7 | 8 -> 7 |
+| Trumpet | 14 -> 5 | 7 -> 3 | 6 -> 4 |
+| French Horn | 14 -> 5 | 11 -> 5 | 7 -> 5 |
+| Trombone | 17 -> 6 | 10 -> 5 | 7 -> 6 |
+
+A velocity of 0.8 is about as loud as on 1.9 (within 2 dB). Piccolo, recorder, pan flute and the Eastern instruments are identical to 1.9: these recordings
+don't include them. The lowest French horn notes can still start up to about 6 dB louder than they settle.
+
+#### Wind Morph 1.11.0
+
+The Eastern flutes sound less artificial, the dizi most of all. Projects on older sounds don't change; choose 1.11 in the **Sound**
+menu to move one to it. Every instrument other than these five flutes and the horn is bit-identical to 1.10.
 
 **Open pipes.** The dizi, xiao, shakuhachi, bansuri and ney are rebuilt. **Why:** the old model was a tube closed at one end, which
 sounds mostly odd harmonics, like a clarinet, and filters covered it up. A real flute is open at both ends and sounds them all. The
 sound now goes round the tube once per cycle, and the jet of air lags behind it as a real one does.
 
-| Harmonic balance, average difference from the recordings | Sound 1.9 | Sound 1.10 |
+| Harmonic balance, average difference from the recordings | Sound 1.10 | Sound 1.11 |
 | --- | --- | --- |
 | Dizi, first player | 10.3 dB | 9.1 dB |
 | Dizi, second player (its dimo is heard) | 15.4 dB | 8.2 dB |
@@ -713,16 +748,19 @@ setting matched to the recordings. The **Buzz** knob still sets how much of it y
 **Breath.** The hiss is darker and follows the tube, near the noise level of the bansuri, shakuhachi and xiao recordings. The dizi is still a
 little cleaner than its recordings, and the ney a little less breathy. Blown far too hard, the flutes jump to a true octave.
 
-**The new window.** The **Play** page is one large surface: drag the puck left and right to morph, up and down to blow both
-instruments harder or softer (their Breath knobs). The knobs for A and B are on the **Shape A and B** page.
+**The horn's high notes.** On sound 1.10 a hard high note was only 5 dB louder than a soft one. In the recordings it is 8 to 9 dB. Sound 1.11
+corrects that: over all its notes the horn is now 1.8 dB from the recordings on average (5.6 dB on 1.10). Its tone and its level at velocity 0.8 stay.
 
-![Shape page](docs/editor-shape.png)
+**Smoother morphs.** Each instrument's filter also delays its lowest harmonic a little, so two of them could partly cancel halfway through a
+morph. When one of the flutes above or one of the eight instruments of 1.10 is in the morph, the plugin now lines the two up where that helps.
+A slow morph from trumpet to dizi can still dip by up to about 10 dB on the way.
 
 **Recordings used** (as well as those listed under Wind Morph 1.5.0; `tools/measure/fetch_freesound.py` fetches them):
 
 1. Dizi: [CarlosCarty](https://freesound.org/people/CarlosCarty/sounds/339341/), CC0
 2. Dizi: CarlosCarty, sounds [427849](https://freesound.org/people/CarlosCarty/sounds/427849/), [429050](https://freesound.org/people/CarlosCarty/sounds/429050/) and [429053](https://freesound.org/people/CarlosCarty/sounds/429053/), CC BY 4.0
 3. Xiao: the plugin's own `reference-samples/Xiao` (see its `CREDITS.md`)
+4. French horn: [University of Iowa Electronic Music Studios](https://theremin.music.uiowa.edu/MIS.html), free to use for any project
 
 ## How to use
 
@@ -747,7 +785,7 @@ The window opens small enough for your screen and remembers the size you drag it
 
 ### Controls
 
-The **Play** page has the morph and breath pad; the **Shape A and B** page has the knobs. Each instrument (A and B) has:
+Each instrument (A and B) has:
 
 - **Exciter**: Jet, Reed or Lips.
 - **Breath**: how hard it's blown.
@@ -770,7 +808,7 @@ Performance:
   or aftertouch. A breath controller is the most expressive way to play.
 - **Velocity**, **Glide** (legato slide time), **Bend** range, **Mod
   Wheel** (to morph), **Reverb**, **Room**, **Gain**.
-- **Dimo** (from sound 1.10, with a dizi): how tightly its membrane is stretched.
+- **Dimo** (from sound 1.11, with a dizi): how tightly its membrane is stretched.
 - **Range** (beside the keyboard): *Traditional* plays only the instrument's
   real range; *Any note* plays every key.
 - **Reference** (on each instrument, off to start): plays recordings of the real
@@ -853,9 +891,10 @@ five takes with different noise), and extreme playing peaks no higher than on 1.
 For 1.9.0 it plays every instrument and morph again on sound 1.9 and checks, at 44.1, 48 and 96 kHz, that a hard
 note is at least 7 dB louder than a soft one (4 on free reeds), that velocity 0.8 is as loud as on 1.8, and that both are in tune;
 that a breath controller swell is smooth; the reeds' even harmonics; and random playing at extreme settings.
-For 1.10.0 it plays every instrument and morph again on sound 1.10 and checks that the five flutes gain second harmonic against the third;
-that they are in tune, soft to hard, and keep about their 1.9 level, at 44.1, 48 and 96 kHz; that every other instrument is
-bit-identical to 1.9; the dimo and its tension; that a held note morphing into a flute, or a slow breath swell, makes it speak; full breath; and random playing at extreme settings.
+For 1.11.0 it plays every instrument and morph again on sound 1.11 and checks that the five flutes gain second harmonic against the third;
+that they are in tune, soft to hard, and keep about their 1.10 level, at 44.1, 48 and 96 kHz; the horn's soft-to-loud range; that every other
+instrument is bit-identical to 1.10; the dimo and its tension; that a held note morphing into a flute, or a slow breath swell, makes it speak;
+full breath; and random playing at extreme settings.
 Given an output directory it
 writes demo recordings and screenshots there. The host check loads the built
 VST3 through a VST3 host and plays a note. The compatibility check loads an
@@ -867,8 +906,8 @@ Run it against every earlier release before each new version.
 
 #### Known limits
 
-These describe sounds 1.0 to 1.6. On sounds 1.7 to 1.10 low notes speak in about 0.05 to 0.26 seconds and none tested
-blares at the start, though the lowest bassoon notes can still waver in pitch for the first 0.3 seconds (not from 1.9 on).
+These describe sounds 1.0 to 1.6. On sounds 1.7 to 1.11 low notes speak in about 0.05 to 0.26 seconds and none tested
+blares at the start, though the lowest bassoon notes can still waver in pitch for the first 0.3 seconds (not on 1.9).
 
 The lowest note or two of the conical reeds (alto sax, bassoon, suona,
 shehnai) can start out of tune or briefly jump to a higher mode in the first
@@ -888,7 +927,7 @@ notes speak within about 0.2 seconds.
   Wind Morph 1.x, 1 to 4 for the frozen Wind Morph 2 to 5) and the sound versions
 - `Source/WindModel.*`: the physical models, voices, intonation, morph, the
   reference-recording player, Wind Morph 3's Eastern playing, sound 1.6's living
-  playing (`WindVoice::livingBlock`) and the attacks of sounds 1.7 and 1.8 (`WindVoice::startTongue`, `poiseTongue`), and sound 1.9's dynamics (`PerformanceParams::dynamics`), and sound 1.10's open pipes and dimo (`WindVoice::tickOpen`, `tickMembrane`; no JUCE, so it can be tested on its own)
+  playing (`WindVoice::livingBlock`) and the attacks of sounds 1.7 and 1.8 (`WindVoice::startTongue`, `poiseTongue`), and sound 1.9's dynamics (`PerformanceParams::dynamics`), and sound 1.11's open pipes and dimo (`WindVoice::tickOpen`, `tickMembrane`) and sound 1.10's breath-following tone (`Radiation::darkHz`; no JUCE, so it can be tested on its own)
 - `Source/Instruments.*`: the instrument library, factory patches, the
   Eastern instruments' traditions, Wind Morph 4's traditional ranges and
   the measured radiation (western from sound 1.4, Eastern from 1.5; seven more
