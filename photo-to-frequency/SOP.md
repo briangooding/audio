@@ -1,6 +1,6 @@
 # SOP: Photo Freq 3
 
-SOP version 1.0.1 (December 30, 2026). Covers Photo Freq 3 version 1.0.0 for Windows. The version shows at the top of the plugin window.
+SOP version 1.0.2 (December 30, 2026). Covers Photo Freq 3 version 1.0.0 for Windows. The version shows at the top of the plugin window.
 
 ## Purpose
 
@@ -14,7 +14,7 @@ The diagram file opens in [draw.io](https://app.diagrams.net), where you can edi
 
 ## Before you start
 
-1. Download `PhotoFreq3-Windows` from the latest **Photo Freq** run under the repository's **Actions** tab, and unzip it. **Why:** that is the build that passed the tests.
+1. Download `PhotoFreq3-<version>-Windows` (for example `PhotoFreq3-1.0.0-Windows`) from the latest **Photo Freq** run under the repository's **Actions** tab, and unzip it. **Why:** that is the build that passed the tests.
 
 2. Close your DAW, then copy `Photo Freq 3.vst3` to `C:\Program Files\Common Files\VST3`. **Why:** a DAW can lock a plugin that is loaded.
 

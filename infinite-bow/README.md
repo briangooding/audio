@@ -164,12 +164,15 @@ those.
 ### Getting the plugin
 
 Every push that changes `infinite-bow/` builds the plugin for Windows. Open the
-latest **Infinite Bow (Windows VST3)** run under the repository's **Actions** tab
-and download `InfiniteBow-Windows`. It contains `Infinite Bow.vst3` and the
-standalone `Infinite Bow.exe`. Copy the `.vst3` to
+latest **Infinite Bow** run under the repository's **Actions** tab
+and download `InfiniteBow-<version>-Windows`. It contains `Infinite Bow.vst3` and the
+standalone `Infinite Bow <version>.exe`. Copy the `.vst3` to
 
 `C:\Program Files\Common Files\VST3`
 
 then rescan plugins in your DAW. It shows up as an effect from "Infinite Bow".
 The build isn't signed with a developer certificate, so Windows may ask before
 running the standalone app the first time.
+
+The `.vst3` has no version in its name on purpose, so a new build replaces the old
+one instead of installing beside it (projects keep their sound).

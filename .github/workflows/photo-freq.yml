@@ -14,7 +14,6 @@ permissions:
 env:
   PLUGIN_TARGET: PhotoFreq3
   PLUGIN_NAME: Photo Freq 3
-  ARTIFACT_NAME: PhotoFreq3-Windows
 
 jobs:
   build:
@@ -27,6 +26,13 @@ jobs:
 
     steps:
       - uses: actions/checkout@v4
+
+      # Names the download and the standalone app after the version in CMakeLists.txt.
+      - name: Read version
+        run: |
+          version=$(sed -n "s/^ptf_add_plugin(${PLUGIN_TARGET} .* \([0-9]*\.[0-9]*\.[0-9]*\))$/\1/p" CMakeLists.txt | tr -d '\r')
+          test -n "$version"
+          echo "PLUGIN_VERSION=$version" >> "$GITHUB_ENV"
 
       - name: Configure
         run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
@@ -47,12 +53,13 @@ jobs:
           mkdir stage
           out="build/${PLUGIN_TARGET}_artefacts/Release"
           cp -R "$out"/VST3/*.vst3 stage/
-          cp "$out"/Standalone/*.exe stage/
+          # The .vst3 keeps its name, so a new build replaces the installed one.
+          cp "$out/Standalone/${PLUGIN_NAME}.exe" "stage/${PLUGIN_NAME} ${PLUGIN_VERSION}.exe"
           ls stage
 
       # The artifact is the zip itself, so the download has the plugin straight inside.
       - uses: actions/upload-artifact@v4
         with:
-          name: ${{ env.ARTIFACT_NAME }}
+          name: ${{ env.PLUGIN_TARGET }}-${{ env.PLUGIN_VERSION }}-Windows
           path: photo-to-frequency/stage/
           if-no-files-found: error

@@ -22,6 +22,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # Names the download and the standalone app after the version in CMakeLists.txt.
+      - name: Read version
+        run: |
+          version=$(sed -n 's/^project(InfiniteBow VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt)
+          test -n "$version"
+          echo "PLUGIN_VERSION=$version" >> "$GITHUB_ENV"
+
       - name: Configure
         run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 
@@ -42,12 +49,13 @@ jobs:
           mkdir -p stage/Demos
           out="build/InfiniteBow_artefacts/Release"
           cp -R "$out"/VST3/*.vst3 stage/
-          cp "$out/Standalone/Infinite Bow.exe" stage/
+          # The .vst3 keeps its name, so a new build replaces the installed one.
+          cp "$out/Standalone/Infinite Bow.exe" "stage/Infinite Bow ${PLUGIN_VERSION}.exe"
           cp demos/*.wav stage/Demos/
           ls -R stage
 
       - uses: actions/upload-artifact@v4
         with:
-          name: InfiniteBow-Windows
+          name: InfiniteBow-${{ env.PLUGIN_VERSION }}-Windows
           path: infinite-bow/stage/
           if-no-files-found: error

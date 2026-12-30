@@ -6,6 +6,8 @@ plugin" rule applies here.
 - Photo Freq 3 is on the 1.x.x scheme (since 1.0.0) and is updated in place. Its name, plugin code `Ptf5`,
   bundle ID and state type `PhotoFreq3` stay for good. Its version is the last argument of its
   `ptf_add_plugin` line in `CMakeLists.txt`.
+- The download (`PhotoFreq3-<version>-Windows`) and the standalone `.exe` in it carry the version; CI reads it
+  from `CMakeLists.txt`. The `.vst3` file name never changes, so a new build replaces the installed one.
 - Do not add new numbered plugins. The four older ones are frozen but share these sources, so put any new
   behavior behind `PluginConfig::isFreq3`.
 - Projects and patches save `soundVersion` (1 today; missing also means 1).

@@ -19,6 +19,8 @@ or silently reset them, and a changed sound changes a finished mix). The user wa
 - Never remove or rename a parameter ID; only add parameters. Keep every old saved state and patch loadable.
 - Before each release, check the new build against the previous releases (state in, identical sound out).
 - CI builds, tests and ships only the current plugin, Windows only.
+- Put the x.y.z version in the download's name and the standalone `.exe`'s name (CI reads it from `CMakeLists.txt`).
+  Never put it in the `.vst3` file name: a new build must replace the installed one, not sit beside it.
 - Document each minor version in its own section of that plugin's `README.md`.
 
 Wind Morph (since 1.5.0), Photo Freq 3 (since 1.0.0) and Infinite Bow (since 1.1.0) all use this scheme. Never add
