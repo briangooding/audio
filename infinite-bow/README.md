@@ -10,8 +10,7 @@ N/A: it's a VST3 plugin, not a web page.
 
 A VST3 effect for Windows that makes a guitar sound as if it is being played
 with a hand-held magnetic string sustainer (the kind of device you hold over
-the strings with your picking hand). Notes fade in instead of starting with a
-pick attack, then sustain for as long as the string keeps sounding, and the tone
+the strings with your picking hand). Notes start with your own pick, then swell and hold instead of dying away, and the tone
 changes as you move the bow between bridge and neck.
 
 It is built for virtual guitar instruments as well as real guitars: put it
@@ -22,24 +21,46 @@ other effects.
 
 A real magnetic bow is a feedback loop: a pickup coil hears the string, an
 amplifier boosts it, and a driver coil pushes it back into the same string, so
-the string never stops. The plugin copies that loop:
+the string never stops. The plugin copies that loop (this is sound 1.2; older sounds use a simulated string instead):
 
 1. It listens to your guitar and finds the note (one note at a time).
-2. It keeps a digital string tuned to that note vibrating, feeding back a little
-   more energy than the string loses, with a limiter that holds the level
-   steady, just as the real device's amplifier does. Your guitar's own sound
-   is fed into the string lightly, so the note starts from your tone.
-3. It takes the sound from a point along the string set by **Placement**. Each
+2. You hear your own pick. While it rings, the plugin measures the harmonics of that note and its
+   exact pitch, then keeps those harmonics going as the string fades, so the held note has
+   your guitar's tone.
+3. The held note blooms: a little more energy comes back on every trip, so it gets louder and
+   brighter over a second or so, then levels off, as the real device's amplifier does.
+4. **Placement** colors the tone by where the bow sits on the string. Each
    point on a string misses the harmonics that have a still point (a node) there,
    which is why the real device sounds bright near the bridge and soft over the
    neck.
-4. A swell envelope fades each note in, and the note ends when you mute the
-   strings.
+5. The note ends when you mute the strings. If the string simply fades away, the held note goes on
+   for up to about 8 seconds more.
 
 ### Versions
 
 Infinite Bow is one plugin, numbered 1.x.x, that updates in place. Every project saves the **sound version** it was made with and keeps
 it; the **Sound** menu in the header can move it to another. **Why:** an update then never changes a finished song.
+
+#### Infinite Bow 1.2.0
+
+Sound 1.2, for new instances. Projects on sound 1.0 or 1.1 play exactly as before; choose 1.2 in the **Sound** menu to move one to it.
+
+- **Your guitar's own tone.** The held note keeps the harmonics of the note you picked. **Why:** older sounds played a simulated string at your pitch, so
+  every guitar came out the same, and synthetic.
+- **Bloom.** From silence, a held note grows about 12 dB in its first 1.5 seconds and gets brighter, then holds. In a phrase, connected notes grow less. **Intensity**
+  sets how much and how fast.
+- **The pick is yours.** Each pick lets the old note go at once, and the guitar's own attack is heard until the bow takes over in tune. **Why:** older
+  sounds went on playing the old note for about 80 ms after a new pick and then slid to it, like a harmonizer. Notes you change without picking still slide (**Glide**).
+- **No wobble.** On 12 held notes of an electric guitar the pitch drifts by about 0.07 cents (sound 1.1: 1.26; the guitar itself: 0.15).
+- **Fewer wrong notes.** A fading string's octave no longer passes for a new note. Time spent on a wrong pitch: on 68 electric notes 0% (sound 1.1: 13.3%), on 110
+  acoustic notes 2.0% (18.6%).
+- **Fading strings keep singing**, for up to about 8 seconds after they drop under **Sensitivity**. Muting still stops the note.
+
+It was checked on real guitars: the University of Iowa's acoustic guitar and Karoryfer's Shinyguitar (an electric's direct pickup signal). The amount of
+bloom and brightness was set by ear and by hand, not measured from a real sustainer.
+
+Known limits: one note at a time on chords; runs faster than about six notes a second are mostly the plain guitar; about 3% of picks in a random test were missed, which lets a
+moment of the old note through; the lowest strings still move a few cents at the attack.
 
 #### Infinite Bow 1.1.0
 
@@ -84,14 +105,14 @@ The sliders (double-click any slider to reset it):
 | Group | Slider | What it does |
 | --- | --- | --- |
 | Bow | **Placement** | Where the bow sits along the string, from *Bridge* (bright, thin, edgy) to *Neck* (warm and round, close to a flute or cello). The picture above the sliders shows the position. |
-| Bow | **Intensity** | How hard the bow drives the string. Higher is louder, richer and slightly grittier. |
+| Bow | **Intensity** | How hard the bow drives the string. Higher is louder, richer and slightly grittier, and on sound 1.2 blooms more and sooner. |
 | Bow | **Harmonic** | Blends towards the string's octave harmonic, like the harmonic mode of a magnetic bow. 100% plays only the octave. |
-| Note | **Swell** | How long each note takes to fade in (10 ms - 3 s). |
+| Note | **Swell** | How long the bow takes to come in (10 ms - 3 s). On sound 1.2 your pick is heard first; on older sounds the whole note fades in. |
 | Note | **Glide** | How long the pitch takes to slide to a new note (0 = jump). |
 | Note | **Sensitivity** | How quiet the guitar can get before the note stops. Lower keeps notes going longer as the strings ring out; raise it if noise or hum keeps notes alive. |
 | Note | **Release** | How long the note fades out after you mute the strings. |
 | Level | **Output** | Level after the mix. |
-| Level | **Wet/Dry** | 0% is the guitar untouched, 100% is the bowed string alone. The default, 85%, hides the pick attack the way the real device does. |
+| Level | **Wet/Dry** | 0% is the guitar untouched, 100% is the bowed string alone. The default is 85%. On older sounds that hides the pick; on sound 1.2 the pick is part of the bowed sound. |
 
 Hover over any control for an explanation; the **Tooltips** switch turns
 those off. Every setting, including Strings, can be automated and is saved
@@ -102,8 +123,8 @@ with the project.
 - Play **single notes**. Like the real device it bows one string; on chords it
   bows one of the notes (on sound 1.0, often a wrong pitch).
 - To stop a note, mute the strings (or stop the virtual instrument's note).
-  With a virtual guitar the note fades out when the instrument's own note has
-  faded below **Sensitivity**.
+  With a virtual guitar the note ends when the instrument's own note has
+  faded below **Sensitivity** (on sound 1.2, up to about 8 seconds after that).
 - Legato playing (hammer-ons, slides) keeps the bow going and the pitch follows;
   set **Glide** to taste.
 - The pitch is found from about 45 ms of sound, so runs faster than about ten notes a second will smear.

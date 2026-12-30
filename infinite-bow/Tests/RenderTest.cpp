@@ -275,6 +275,7 @@ int main (int argc, char* argv[])
     std::cout << "Swell" << std::endl;
     {
         InfiniteBowProcessor p;
+        p.setSoundVersion (1);      // from sound 1.2 the pick is heard, see below
         setParam (p, "mix", 100.0f);
         setParam (p, "swell", 1000.0f);
         const auto out = process (p, singleNote (sr, 110.0, 3.0, 2.9), sr);
@@ -360,7 +361,7 @@ int main (int argc, char* argv[])
         p.prepareToPlay (sr, 441);
         juce::AudioBuffer<float> out (in);
         juce::MidiBuffer midi;
-        float biggestStep = 0.0f, previous = 0.0f;
+        float biggestStep = 0.0f, usualStep = 0.0f, previous = 0.0f;
         for (int pos = 0; pos < out.getNumSamples(); pos += 441)
         {
             if (pos >= (int) (1.5 * sr) && pos < (int) (1.5 * sr) + 441)
@@ -370,12 +371,14 @@ int main (int argc, char* argv[])
             p.processBlock (view, midi);
             for (int k = 0; k < n; ++k)
             {
-                if (pos + k > (int) (1.0 * sr))
+                if (pos + k > (int) (1.0 * sr) && pos + k < (int) (1.5 * sr))
+                    usualStep = std::max (usualStep, std::abs (view.getSample (0, k) - previous));
+                if (pos + k >= (int) (1.5 * sr))
                     biggestStep = std::max (biggestStep, std::abs (view.getSample (0, k) - previous));
                 previous = view.getSample (0, k);
             }
         }
-        check (biggestStep < 0.08f, "switching to nylon mid-note is smooth, biggest step " + juce::String (biggestStep, 4));
+        check (biggestStep < 1.2f * usualStep, "switching to nylon mid-note is smooth, biggest step " + juce::String (biggestStep, 4) + " (steel alone " + juce::String (usualStep, 4) + ")");
     }
 
     std::cout << "Release" << std::endl;
@@ -432,7 +435,7 @@ int main (int argc, char* argv[])
         check (right == chords, juce::String (right) + " of " + juce::String (chords) + " two-note chords sound one of their notes" + wrong);
 
         // A soft pick after a loud one stays soft.
-        for (int sound : { 0, 1 })
+        for (int sound : { 0, 1, 2 })
         {
             InfiniteBowProcessor p;
             p.setSoundVersion (sound);
@@ -478,6 +481,86 @@ int main (int argc, char* argv[])
             double low = 1.0, high = 0.0;
             for (double t = 1.0; t < 2.5; t += 0.1) { const double r = rms (out, sr, t, t + 0.1); low = std::min (low, r); high = std::max (high, r); }
             check (high < 2.0 * low, "beating strings sustain steadily (" + db (high / low) + ")");
+        }
+    }
+
+    std::cout << "Sound 1.2: the guitar's own tone, and bloom" << std::endl;
+    {
+        // The pick is heard, then the held note grows and gets brighter while the guitar fades.
+        {
+            InfiniteBowProcessor p;
+            setParam (p, "mix", 100.0f);
+            const auto in = singleNote (sr, 110.0, 5.0, 4.9);
+            const auto out = process (p, in, sr);
+            const double pick = rms (out, sr, 0.06, 0.10) / rms (in, sr, 0.06, 0.10);
+            const double early = rms (out, sr, 0.5, 0.6), grown = rms (out, sr, 2.0, 2.4), end = rms (out, sr, 4.0, 4.5);
+            check (pick > 0.6 && pick < 1.6, "the pick is the guitar's own (" + db (pick) + ")");
+            check (grown > 1.6 * early && std::abs (20.0 * std::log10 (end / grown)) < 2.0, "the note blooms by " + db (grown / early) + ", then holds (" + db (end / grown) + ")");
+            check (harmonicCentroid (out, sr, 2.0, 2.4, 110.0) > harmonicCentroid (in, sr, 2.0, 2.4, 110.0), "and is brighter than the fading string");
+        }
+
+        // It keeps the tone it is given: a dull string stays duller than a bright one.
+        {
+            double centroid[2] = {};
+            for (int i = 0; i < 2; ++i)
+            {
+                InfiniteBowProcessor p;
+                setParam (p, "mix", 100.0f);
+                juce::AudioBuffer<float> in (2, (int) (3.0 * sr));
+                in.clear();
+                for (int n = (int) (0.05 * sr); n < in.getNumSamples(); ++n)
+                {
+                    const double t = n / sr - 0.05;
+                    double v = 0.0;
+                    for (int k = 1; k <= 12; ++k)
+                        v += 0.2 * std::sin (juce::MathConstants<double>::twoPi * 110.0 * k * t) * std::pow ((double) k, i == 0 ? -2.0 : -0.6) * std::exp (-t);
+                    in.setSample (0, n, (float) v);
+                    in.setSample (1, n, (float) v);
+                }
+                centroid[i] = harmonicCentroid (process (p, in, sr), sr, 1.5, 2.5, 110.0);
+            }
+            check (centroid[1] > 1.4 * centroid[0], "a bright string stays brighter than a dull one: " + juce::String (centroid[1], 2) + " vs " + juce::String (centroid[0], 2));
+        }
+
+        // The held note is as steady as the string: no wobble in level.
+        {
+            InfiniteBowProcessor p;
+            setParam (p, "mix", 100.0f);
+            const auto out = process (p, singleNote (sr, 196.0, 5.0, 4.9), sr);
+            double low = 1.0, high = 0.0;
+            for (double t = 2.5; t < 4.4; t += 0.05) { const double r = rms (out, sr, t, t + 0.05); low = std::min (low, r); high = std::max (high, r); }
+            check (high < 1.08 * low, "a held note is steady within " + db (high / low));
+        }
+
+        // The old note is let go at the pick, so two notes never sound at once.
+        for (int sound : { 1, 2 })
+        {
+            InfiniteBowProcessor p;
+            p.setSoundVersion (sound);
+            setParam (p, "mix", 100.0f);
+            juce::AudioBuffer<float> in (2, (int) (3.0 * sr));
+            in.clear();
+            addPluck (in, sr, 220.0, 0.05, 1.45, 0.5f);
+            addPluck (in, sr, 329.63, 1.5, 1.4, 0.5f);
+            const auto out = process (p, in, sr);
+            const auto level = [&] (double hz) { double re = 0.0, im = 0.0; const int a = (int) (1.515 * sr), n = (int) (0.05 * sr);
+                for (int i = 0; i < n; ++i) { const double w = 0.5 - 0.5 * std::cos (juce::MathConstants<double>::twoPi * i / n), x = w * out.getSample (0, a + i), ph = juce::MathConstants<double>::twoPi * hz * i / sr; re += x * std::cos (ph); im += x * std::sin (ph); }
+                return std::sqrt (re * re + im * im); };
+            const double left = 20.0 * std::log10 (level (220.0) / level (329.63));
+            check (sound == 1 ? left > 0.0 : left < -20.0, juce::String ("sound ") + PluginConfig::soundNames[sound] + ": just after a new pick the old note is " + juce::String (left, 0) + " dB against the new one");
+        }
+
+        // A string that fades keeps singing; one that is muted stops.
+        {
+            InfiniteBowProcessor p, q;
+            for (auto* it : { &p, &q }) { setParam (*it, "mix", 100.0f); setParam (*it, "sensitivity", -30.0f); }
+            juce::AudioBuffer<float> in (2, (int) (6.0 * sr));
+            in.clear();
+            addPluck (in, sr, 220.0, 0.05, 5.9, 0.4f, 3.0);
+            const auto out = process (p, in, sr);
+            check (rms (out, sr, 4.5, 5.0) > 0.5 * rms (out, sr, 2.0, 2.4), "a string that fades by itself keeps singing");
+            const auto muted = process (q, singleNote (sr, 220.0, 5.0, 2.0), sr);
+            check (rms (muted, sr, 4.0, 4.5) < 0.01 * rms (muted, sr, 1.5, 1.9), "a muted string stops");
         }
     }
 
@@ -530,6 +613,10 @@ int main (int argc, char* argv[])
                + juce::String ((int) state.getSize()) + " bytes)");
 
         check (b.getSoundVersion() == PluginConfig::latestSound, "a new project plays the newest sound");
+        a.setSoundVersion (1);
+        a.getStateInformation (state);
+        b.setStateInformation (state.getData(), (int) state.getSize());
+        check (b.getSoundVersion() == 1, "a project on sound 1.1 stays on 1.1");
         a.setSoundVersion (0);
         a.getStateInformation (state);
         b.setStateInformation (state.getData(), (int) state.getSize());

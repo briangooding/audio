@@ -23,7 +23,7 @@ namespace
     }
 
     // Sound 1.2. The recordings (University of Iowa guitar) wander far more as a note dies away;
-    // a string that is kept going is steadier, so these are set by ear-sized guesses, not fitted.
+    // a string that is kept going is steadier, so these are set by hand, not fitted.
     constexpr double driftCents = 0.15, wanderBase = 0.03, wanderPerOctave = 0.05, brightEdge = 4500.0, listenTime = 0.08, bloomDb = 15.0;
 
     /** Phase of the attack that gives this envelope level, so a note picked
@@ -180,7 +180,8 @@ void BowEngine::reset()
     gateOpen = false;
     belowCount = 0;
     quickEnvelope = quietest[0] = quietest[1] = pickLevel = notePeak = lastPeak = slowEnvelope = hold = directGain = 0.0;
-    clickLow[0] = clickLow[1] = clickQuick = clickSlow = clickPeak = 0.0;
+    clickLow[0] = clickLow[1] = clickQuick = clickSlow = clickPeak = rawPeak = 0.0;
+    hushed = 0;
     handedOver = false;
     quietTime = 0;
     levelTime = levelSkip = 0;
@@ -271,6 +272,15 @@ double BowEngine::naturalString (double x, double frequency, double pickPosition
             h.bloom += growth * h.bloom * (1.0 - h.bloom) * dt * 1.5;
         h.bloom = std::clamp (h.bloom, 0.03, 1.0);
         const double tilt = (settings.nylon ? 15.0 : 13.0) - 8.0 * brightness;                // dB per octave
+
+        // Placement and Strings color the guitar's own tone too, measured from where the
+        // controls start (Placement 65%, steel), which leaves that tone as it is.
+        constexpr double homePlacement = 0.65;
+        const double away = homePlacement - settings.placement;
+        const double color = away * (away > 0.0 ? 9.0 : 14.0) - (settings.nylon ? 5.0 : 0.0);      // dB per octave
+        const double homePick = 0.06 + 0.24 * homePlacement;
+        const auto combAt = [] (double n, double at) { return std::max (0.3, std::abs (std::sin (pi * n * at))) / std::max (0.3, std::sin (pi * at)); };
+        const bool colored = settings.nylon || std::abs (away) > 1.0e-4;
         double wanted[count] = {};
         double power = 1.0e-12;
 
@@ -335,6 +345,9 @@ double BowEngine::naturalString (double x, double frequency, double pickPosition
             const double late = smoothStep (h.bloom * 1.6 - 0.1 * std::min (n, 7.0));
             const double open = n < 1.5 ? 1.0 : 1.0 + (0.9 + 2.2 * settings.intensity) * late;
             double a = fits ? std::pow (own, keep) * std::pow (steady, 1.0 - keep) * lost * open : 0.0;
+
+            if (colored)
+                a *= std::pow (10.0, color * std::log2 (n) / 20.0) * combAt (n, pickPosition) / combAt (n, homePick);
 
             if (--o.wanderTime <= 0)
             {
@@ -495,6 +508,10 @@ void BowEngine::process (const float* in, float* out, int numSamples) noexcept
             // drops at once, and the note ends as it always did.
             if (belowCount == 1)
                 fading = natural && slowEnvelope < 2.5 * inputEnvelope;
+            // A hand on strings that had already faded: a sudden drop, not one of their beats.
+            hushed = fading && belowCount > 0 && quickEnvelope < 0.12 * slowEnvelope ? hushed + 1 : 0;
+            if (hushed > (int) (0.04 * sampleRate))
+                fading = false;
             if (belowCount > (fading ? (int) (8.0 * sampleRate) : closeDelay))
                 gateOpen = false;
 
@@ -525,7 +542,8 @@ void BowEngine::process (const float* in, float* out, int numSamples) noexcept
                     lastPeak = std::max (notePeak, 0.3 * lastPeak);
                     notePeak = quickEnvelope;
                     clickPeak = clickQuick;
-                    mayFall = false;
+                    rawPeak = 0.0;
+                    mayFall = mayFall && levelSkip > 0;
                     handedOver = false;
                     levelTime = (int) (0.04 * sampleRate);
                     levelSkip = 0;
@@ -551,21 +569,25 @@ void BowEngine::process (const float* in, float* out, int numSamples) noexcept
 
                 // Only a pick nearly as loud as the last one starts the note again. Anything
                 // smaller is a finger or the string itself: the bow plays on.
-                if (! natural || (risen && quickEnvelope > 0.9 * notePeak && sincePick > (int) (0.06 * sampleRate)))
+                if (! natural || (risen && quickEnvelope > (sincePick < (int) (0.25 * sampleRate) ? 1.5 : 0.9) * notePeak
+                                  && sincePick > (int) (0.06 * sampleRate)))
                 {
                     pickLevel = quickEnvelope;
                     levelTime = (int) (0.04 * sampleRate);
-                    levelSkip = 0;
                     lastPeak = std::max (notePeak, 0.3 * lastPeak);
                     notePeak = quickEnvelope;
                     sincePick = 0;
-                    mayFall = ! natural || stage == Stage::idle;    // the same note, picked again, plays on
+                    rawPeak = 0.0;
+                    mayFall = ! natural || stage == Stage::idle || (mayFall && levelSkip > 0);    // the same note, picked again, plays on
+                    levelSkip = 0;
                     handedOver = false;                             // the string is the guitar's again until its pitch is known
                 }
             }
 
             ++sinceRise;
             ++sincePick;
+            if (sincePick < (int) (0.08 * sampleRate))
+                rawPeak = std::max (rawPeak, magnitude);          // this pick alone, without what the followers still hold of the last
             if (sincePick < (int) (0.05 * sampleRate))
                 notePeak = std::max (notePeak, quickEnvelope);
 
@@ -575,7 +597,7 @@ void BowEngine::process (const float* in, float* out, int numSamples) noexcept
                 {
                     pickLevel = quickEnvelope;
                     if (natural && sincePick < (int) (0.2 * sampleRate))
-                        pickLevel = std::max (pickLevel, 0.85 * notePeak);     // as hard as it was picked, however fast it fades
+                        pickLevel = std::max (std::min (pickLevel, rawPeak), 0.85 * std::min (notePeak, rawPeak));     // as hard as it was picked, however fast it fades
                 }
             }
             else if (levelTime > 0)
@@ -775,7 +797,7 @@ void BowEngine::process (const float* in, float* out, int numSamples) noexcept
         out[i] = (float) (voice * envelope * noteLevel * level);
     }
 
-    displayFrequency = hasPitch ? (float) std::exp2 (logFrequency) : 0.0f;
+    displayFrequency = hasPitch ? (float) (std::exp2 (logFrequency) * (natural ? 1.0 + harmonics.fine : 1.0)) : 0.0f;
     displayEnvelope = (float) envelope;
     displaySounding = stage != Stage::idle;
 }

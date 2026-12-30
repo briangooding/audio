@@ -14,7 +14,7 @@ struct BowSettings
     float glideMs = 30.0f;          // pitch slide between notes
     float sensitivityDb = -50.0f;   // input level that starts and keeps a note going
     float releaseMs = 600.0f;       // fade-out once the input stops
-    int sound = 1;                  // sound version: 0 = 1.0, 1 = 1.1 (chords, dynamics, Glide)
+    int sound = 2;                  // sound version: 0 = 1.0, 1 = 1.1 (chords, dynamics, Glide), 2 = 1.2 (the guitar's own tone, bloom)
     bool nylon = false;             // false: steel strings, magnetic bow; true: nylon strings, acoustic driver
 };
 
@@ -180,6 +180,8 @@ private:
     int levelTime = 0, levelSkip = 0;   // samples left to measure it, and to wait for the old note to clear
     double notePeak = 0.0, lastPeak = 0.0, slowEnvelope = 0.0;
     int sinceRise = 0, sincePick = 0;       // samples since anything grew louder, and since a real pick
+    double rawPeak = 0.0;                   // the loudest sample of this pick
+    int hushed = 0;                         // samples since a faded string suddenly went quiet
     double clickLow[2] = {}, clickQuick = 0.0, clickSlow = 0.0, clickPeak = 0.0;   // the treble burst of a pick
     bool handedOver = false;                // the bow has taken the note over from the guitar
     double hold = 0.0, directGain = 0.0;    // how much of the held string, and of the guitar's own, is heard
