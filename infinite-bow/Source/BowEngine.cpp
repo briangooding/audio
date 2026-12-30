@@ -22,6 +22,10 @@ namespace
         return x * x * (3.0 - 2.0 * x);
     }
 
+    // Sound 1.2. The recordings (University of Iowa guitar) wander far more as a note dies away;
+    // a string that is kept going is steadier, so these are set by ear-sized guesses, not fitted.
+    constexpr double driftCents = 2.5, wanderBase = 0.8, wanderPerOctave = 0.9, lockRate = 9.0, brightEdge = 1400.0;
+
     /** Phase of the attack that gives this envelope level, so a note picked
         again during its release swells on from where it is. */
     double inverseSmoothStep (double y)
@@ -165,6 +169,7 @@ void BowEngine::reset()
     tracker.reset();
     fundamental.clear();
     octave.clear();
+    harmonics.clear();
 
     stage = Stage::idle;
     envelope = attackPhase = 0.0;
@@ -174,7 +179,7 @@ void BowEngine::reset()
     inputEnvelope = noteLevel = 0.0;
     gateOpen = false;
     belowCount = 0;
-    quickEnvelope = quietest[0] = quietest[1] = pickLevel = 0.0;
+    quickEnvelope = quietest[0] = quietest[1] = pickLevel = notePeak = lastPeak = slowEnvelope = 0.0;
     quietTime = 0;
     levelTime = levelSkip = 0;
     glideFrom = 0.0;
@@ -230,6 +235,130 @@ float BowEngine::renderString (StringLoop& s, float excitation, double frequency
     return (float) (picked * s.normGain);
 }
 
+double BowEngine::naturalString (double x, double frequency, double pickPosition, double brightness,
+                                 double fundamentalMix, double octaveMix) noexcept
+{
+    auto& h = harmonics;
+    constexpr int count = Harmonics::count;
+
+    if (h.tick == 0)
+    {
+        const double dt = Harmonics::tickLength / sampleRate;
+        h.sinceNote += dt;
+
+        // The whole string's pitch is never quite still.
+        if (--h.driftTime <= 0)
+        {
+            h.driftTime = (int) ((0.25 + 0.25 * std::abs (h.noise())) / dt);
+            h.driftTo = driftCents * h.noise();
+        }
+        h.drift += (h.driftTo - h.drift) * (1.0 - std::exp (-dt / 0.25));
+
+        // Listen to the string while it rings on its own, then hold what was heard.
+        const bool listening = h.sinceNote > 0.02 && h.sinceNote < 0.4;
+        const double catchUp = 1.0 - std::exp (-dt / 0.03);
+        const double settled = 1.0 - std::exp (-std::max (0.0, h.sinceNote - 0.25) / 0.9);    // the pick's tone gives way to the bow's
+        const double tilt = (settings.nylon ? 15.0 : 13.0) - 8.0 * brightness;                // dB per octave
+        double wanted[count] = {};
+        double power = 1.0e-12;
+
+        double reference = 1.0e-9;
+        for (int k = 0; k < count; ++k)
+            reference += h.one[k].level * h.one[k].level;
+        reference = std::sqrt (reference);
+
+        for (int k = 0; k < count; ++k)
+        {
+            auto& o = h.one[k];
+            const double n = k + 1.0;
+            const double real = 2.0 * std::hypot (o.zRe[2], o.zIm[2]);
+            const double f = frequency * n;
+            const bool fits = f < std::min (12000.0, 0.42 * sampleRate);
+
+            if (listening)
+                o.level += (real - o.level) * catchUp;
+
+            // Stay in step with the real string for as long as it is clearly there.
+            double turn = 0.0;
+            if (fits && h.sinceNote > 0.03 && real > 0.3 * o.level && real > 0.01 * reference)
+            {
+                const double behind = std::atan2 (o.zIm[2], o.zRe[2]);
+                turn = std::clamp (behind, -1.0, 1.0) * lockRate * dt;
+                o.offset = std::clamp (o.offset + behind * lockRate * lockRate * 0.15 * dt / (2.0 * pi * f), -0.004, 0.004 + 1.5e-4 * n * n);
+            }
+
+            // What a magnet that keeps feeding the string settles on.
+            const double comb = std::max (0.3, std::abs (std::sin (pi * n * pickPosition))) / std::max (0.3, std::sin (pi * pickPosition));
+            const double airy = f / (brightEdge * (0.5 + brightness));
+            const double steady = std::pow (10.0, -tilt * std::log2 (n) / 20.0) * comb / (1.0 + airy * airy);
+            // Never far more than the bow could hold, and never a harmonic the guitar didn't have.
+            const double own = std::clamp (o.level / reference, steady * 0.0005, steady * 6.0);
+            const double keep = 1.0 - 0.3 * settled;
+            const double lost = 1.0 / (1.0 + settled * airy * airy);
+            double a = fits ? std::pow (own, keep) * std::pow (steady, 1.0 - keep) * lost : 0.0;
+
+            if (--o.wanderTime <= 0)
+            {
+                o.wanderTime = (int) ((0.12 + 0.35 * std::abs (h.noise())) / dt);
+                o.wanderTo = (wanderBase + wanderPerOctave * std::log2 (n)) * h.noise();
+            }
+            o.wander += (o.wanderTo - o.wander) * (1.0 - std::exp (-dt / 0.18));
+            wanted[k] = a;
+
+            // Next steps of the oscillator.
+            const double w = 2.0 * pi * f * (1.0 + o.offset) * std::exp2 (h.drift / 1200.0) / sampleRate + turn / Harmonics::tickLength;
+            o.stepRe = std::cos (w);
+            o.stepIm = std::sin (w);
+            const double size = 1.5 - 0.5 * (o.re * o.re + o.im * o.im);
+            o.re *= size;
+            o.im *= size;
+        }
+
+        // Harmonic: over to the string's own octave, its even harmonics.
+        double mixed[count], most = 0.0;
+        for (int k = 0; k < count; ++k)
+        {
+            const bool even = (k & 1) == 1;
+            const double up = even ? octaveMix * wanted[k / 2] : 0.0;
+            mixed[k] = std::hypot (fundamentalMix * wanted[k], up);
+            power += 0.5 * mixed[k] * mixed[k];
+            most += mixed[k];
+        }
+
+        // As loud as before, but a bright pick's harmonics, all in step, don't spike.
+        const double norm = std::min (1.0 / std::sqrt (power), 2.1 / most);
+        for (int k = 0; k < count; ++k)
+        {
+            auto& o = h.one[k];
+            o.heard += (mixed[k] * norm * std::pow (10.0, o.wander / 20.0) - o.heard) * catchUp;
+        }
+    }
+    h.tick = (h.tick + 1) % Harmonics::tickLength;
+
+    const double listenPole = 1.0 - std::exp (-2.0 * pi * std::min (18.0, 0.16 * frequency) / sampleRate);
+    double y = 0.0;
+    for (auto& o : h.one)
+    {
+        const double re = o.re * o.stepRe - o.im * o.stepIm;
+        o.im = o.re * o.stepIm + o.im * o.stepRe;
+        o.re = re;
+        y += o.heard * o.re;
+
+        double a = x * o.re, b = -x * o.im;
+        for (int p = 0; p < 3; ++p)
+        {
+            o.zRe[p] += (a - o.zRe[p]) * listenPole;
+            o.zIm[p] += (b - o.zIm[p]) * listenPole;
+            a = o.zRe[p];
+            b = o.zIm[p];
+        }
+    }
+
+    // A string swings unevenly past a magnet, more the harder it is driven.
+    const double bend = 0.03 + 0.07 * settings.intensity;
+    return y + bend * (y * y - 1.0) / (1.0 + 0.1 * y * y);
+}
+
 void BowEngine::process (const float* in, float* out, int numSamples) noexcept
 {
     const BowSettings s = settings;
@@ -265,9 +394,12 @@ void BowEngine::process (const float* in, float* out, int numSamples) noexcept
 
     // Sound 1.1.
     const bool expressive = s.sound >= 1;
+    const bool natural = s.sound >= 2;                               // sound 1.2
     tracker.setChordAware (expressive);
+    tracker.setOctaveAware (natural);
     const double quickRelease = timeCoefficient (25.0, sampleRate);
     const double levelMove = timeCoefficient (15.0, sampleRate);
+    const double slowMove = timeCoefficient (120.0, sampleRate);
     const double follow = timeCoefficient (10.0, sampleRate);
     const double glideStep = s.glideMs > 0.0f ? 1000.0 / (s.glideMs * sampleRate) : 1.0;
 
@@ -287,6 +419,8 @@ void BowEngine::process (const float* in, float* out, int numSamples) noexcept
                 belowCount = 0;
                 detectionsAtGateOpen = tracker.getDetectionCount();
                 noteLevel = inputEnvelope;
+                notePeak = lastPeak = 0.0;
+                slowEnvelope = 0.0;
             }
         }
         else
@@ -305,6 +439,7 @@ void BowEngine::process (const float* in, float* out, int numSamples) noexcept
             // Each pick sets the level the bow then holds, so a soft note after a loud
             // one stays soft. A pick is a clear rise in level (or a new pitch, below).
             quickEnvelope += (magnitude - quickEnvelope) * (magnitude > quickEnvelope ? envAttack : quickRelease);
+            slowEnvelope += (quickEnvelope - slowEnvelope) * slowMove;     // strings beat: a pick has to rise over this too
             quietest[0] = std::min (quietest[0], quickEnvelope);
             if (--quietTime <= 0)
             {
@@ -316,10 +451,19 @@ void BowEngine::process (const float* in, float* out, int numSamples) noexcept
             if (gateOpen && quickEnvelope > threshold && quickEnvelope > 2.0 * std::min (quietest[0], quietest[1]))
             {
                 quietest[0] = quietest[1] = quickEnvelope;
-                pickLevel = quickEnvelope;
-                levelTime = (int) (0.04 * sampleRate);
-                levelSkip = 0;
+                if (! natural || (quickEnvelope > 1.9 * slowEnvelope && quickEnvelope > 0.05 * std::max (notePeak, lastPeak)))
+                {
+                    pickLevel = quickEnvelope;
+                    levelTime = (int) (0.04 * sampleRate);
+                    levelSkip = 0;
+                    harmonics.sinceNote = 0.0;
+                    lastPeak = std::max (notePeak, 0.3 * lastPeak);
+                    notePeak = quickEnvelope;
+                }
             }
+
+            if (harmonics.sinceNote < 0.05)
+                notePeak = std::max (notePeak, quickEnvelope);
 
             if (levelSkip > 0)
             {
@@ -343,12 +487,28 @@ void BowEngine::process (const float* in, float* out, int numSamples) noexcept
             const double previousTarget = targetLogFrequency;
             targetLogFrequency = std::log2 (tracker.getFrequency());
 
+            if (natural && hasPitch && stage != Stage::idle)
+            {
+                // As a string dies away, one of its harmonics can outlast the note itself, and faint
+                // noises can seem like notes. Neither is a new note unless it is about as loud.
+                const double jump = targetLogFrequency - previousTarget;
+                const double size = std::abs (jump);
+                const bool harmonic = std::abs (size - 1.0) < 0.05 || std::abs (size - 1.585) < 0.05 || std::abs (size - 2.0) < 0.05;
+                const bool correcting = jump < 0.0 && harmonics.sinceNote < 0.4;     // the first look can be an octave high
+                const bool picked = harmonics.sinceNote < 0.3 && notePeak > 0.12 * lastPeak;
+                if (size > 0.04 && ((harmonic && ! picked && ! correcting) || (size > 1.05 && ! picked) || quickEnvelope < 0.03 * notePeak || (! picked && quickEnvelope < 0.03 * lastPeak)))
+                    targetLogFrequency = previousTarget;
+            }
+
             if (expressive && hasPitch && std::abs (targetLogFrequency - previousTarget) > 0.04)
             {
                 // A new note, by pick or by finger. By now the old one has mostly left the
                 // input's level too; let it clear, then measure.
                 glideFrom = logFrequency;
                 glidePosition = 0.0;
+                harmonics.sinceNote = -0.001 * s.glideMs;
+                for (auto& o : harmonics.one)
+                    o.offset = 0.0;
                 if (levelTime == 0)
                 {
                     levelSkip = (int) (0.03 * sampleRate);
@@ -370,6 +530,8 @@ void BowEngine::process (const float* in, float* out, int numSamples) noexcept
                 {
                     fundamental.clear();
                     octave.clear();
+                    harmonics.clear();
+                    harmonics.sinceNote = 0.0;
                     envelope = 0.0;
                 }
 
@@ -432,6 +594,14 @@ void BowEngine::process (const float* in, float* out, int numSamples) noexcept
 
         // The string, driven by the bow and lightly by the guitar itself.
         const double frequency = std::min (std::exp2 (logFrequency), maxFrequency * 0.5);
+
+        if (natural)
+        {
+            const double held = naturalString (gateOpen ? x : 0.0, frequency, pickPosition, brightness, fundamentalMix, octaveMix);
+            out[i] = (float) (held * envelope * noteLevel * level);
+            continue;
+        }
+
         const double octaveFrequency = std::min (frequency * 2.0, maxFrequency);
         const float excitation = gateOpen ? (float) (x / std::max (inputEnvelope, 1.0e-4) * injection) : 0.0f;
 
