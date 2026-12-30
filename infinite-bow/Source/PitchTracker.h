@@ -27,6 +27,9 @@ public:
         Off, the tracker works exactly as in sound 1.0. */
     void setChordAware (bool on) noexcept { chordAware = on; }
 
+    /** Sound 1.2: a string whose second harmonic is louder than its fundamental is still heard at its own pitch. */
+    void setOctaveAware (bool on) noexcept { octaveAware = on; }
+
     /** Feeds one input sample. Returns true when a new analysis has run. */
     bool push (float sample) noexcept;
 
@@ -59,6 +62,7 @@ private:
 
     // Sound 1.1.
     bool fundamentalPresent (double hz) const noexcept;
+    double levelAt (double hz) const noexcept;
     void takeSpectrum() noexcept;
     bool partialNear (double hz, double cents) const noexcept;
     void chordFrame() noexcept;
@@ -68,6 +72,7 @@ private:
     struct Partial { double hz = 0.0; double level = 0.0; };
 
     bool chordAware = false;
+    bool octaveAware = false;
     std::vector<double> spectrumRe, spectrumIm, spectrumWindow;
     Partial partials[maxPartials];
     int partialCount = 0;

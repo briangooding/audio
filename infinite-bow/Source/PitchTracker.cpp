@@ -202,6 +202,20 @@ void PitchTracker::analyse() noexcept
         return;
     }
 
+    if (octaveAware && 2 * best + 2 < maxLag)
+    {
+        // The first dip can be the second harmonic's. The string's own is an octave
+        // lower if that fits clearly better and a tone really sounds there.
+        int lower = 2 * best;
+        for (int lag = 2 * best - 2; lag <= 2 * best + 2; ++lag)
+            if (difference[(size_t) lag] < difference[(size_t) lower])
+                lower = lag;
+
+        const double hz = analysisRate / best;
+        if (difference[(size_t) lower] < 0.6f * difference[(size_t) best] && levelAt (0.5 * hz) > 0.06 * levelAt (hz))
+            best = lower;
+    }
+
     // Parabolic interpolation between the neighbouring lags.
     double lag = best;
     {
@@ -292,6 +306,21 @@ void PitchTracker::accept (float estimate) noexcept
 
 //==============================================================================
 // Sound 1.1: several strings at once.
+
+double PitchTracker::levelAt (double hz) const noexcept
+{
+    const int n = window + maxLag;
+    const double w = 2.0 * pi * hz / analysisRate;
+    double re = 0.0, im = 0.0;
+    for (int i = 0; i < n; ++i)
+    {
+        const double t = 2.0 * pi * i / (n - 1);
+        const double x = (0.42 - 0.5 * std::cos (t) + 0.08 * std::cos (2.0 * t)) * frame[(size_t) i];
+        re += x * std::cos (w * i);
+        im += x * std::sin (w * i);
+    }
+    return std::sqrt (re * re + im * im);
+}
 
 bool PitchTracker::fundamentalPresent (double hz) const noexcept
 {
@@ -420,19 +449,29 @@ void PitchTracker::chordFrame() noexcept
     // The note being bowed is still one of them: stay on it.
     if (frequency > 0.0f)
         for (int i = 0; i < partialCount; ++i)
-            if (partials[i].level > weakPartial && std::abs (1200.0 * std::log2 (partials[i].hz / frequency)) < 35.0)
+            if (partials[i].level > (octaveAware ? 0.0 : weakPartial) && std::abs (1200.0 * std::log2 (partials[i].hz / frequency)) < 35.0)
             {
                 voiced = true;
                 ++detections;
                 return;
             }
 
+    // One string whose fundamental has died away sooner than its harmonics is still that note.
+    if (octaveAware && frequency > 0.0f && partialNear (2.0 * frequency, 40.0) && partialNear (3.0 * frequency, 40.0))
+    {
+        voiced = true;
+        ++detections;
+        return;
+    }
+
     // Otherwise the lowest note that is really there.
     for (int i = 0; i < partialCount; ++i)
         if (partials[i].level > weakPartial && partials[i].hz >= minFrequency && partials[i].hz <= maxFrequency)
         {
             historySize = 0;
-            accept ((float) partials[i].hz);
+            const double hz = partials[i].hz;
+            const bool octaveUp = octaveAware && 0.5 * hz >= minFrequency && partialNear (0.5 * hz, 35.0) && partialNear (1.5 * hz, 35.0);
+            accept ((float) (octaveUp ? 0.5 * hz : hz));
             return;
         }
 }

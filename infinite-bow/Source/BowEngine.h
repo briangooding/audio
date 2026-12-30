@@ -115,6 +115,39 @@ private:
         void reset() noexcept { z1 = z2 = 0; }
     };
 
+    /** Sound 1.2: holds the note's own tone. Each harmonic of the guitar is measured
+        as the note rings, then kept going by its own oscillator, locked to the real
+        string while that can still be heard. */
+    struct Harmonics
+    {
+        static constexpr int count = 28;
+        static constexpr int tickLength = 16;
+
+        struct One
+        {
+            double re = 1.0, im = 0.0, stepRe = 1.0, stepIm = 0.0;     // the oscillator
+            double zRe[3] = {}, zIm[3] = {};                           // the input at this harmonic
+            double offset = 0.0;                                       // how far it is from k times the pitch (ratio)
+            double level = 0.0;                                        // measured, held (amplitude)
+            double heard = 0.0;                                        // what plays now
+            double wander = 0.0, wanderTo = 0.0;                       // its own slow drift, in dB
+            int wanderTime = 0;
+        };
+
+        One one[count];
+        int tick = 0;
+        double sinceNote = 1.0e9;       // seconds since the note began
+        double drift = 0.0, driftTo = 0.0;
+        int driftTime = 0;
+        unsigned int random = 777u;
+
+        double noise() noexcept { random = random * 1664525u + 1013904223u; return (double) (random >> 8) / 8388608.0 - 1.0; }
+        void clear() noexcept { *this = Harmonics(); }
+    };
+
+    Harmonics harmonics;
+    double naturalString (double x, double frequency, double pickPosition, double brightness, double fundamentalMix, double octaveMix) noexcept;
+
     enum class Stage { idle, attack, sustain, release };
 
     double sampleRate = 48000.0;
@@ -140,6 +173,7 @@ private:
     int quietTime = 0;
     double pickLevel = 0.0;             // the level of the newest pick, still being measured
     int levelTime = 0, levelSkip = 0;   // samples left to measure it, and to wait for the old note to clear
+    double notePeak = 0.0, lastPeak = 0.0, slowEnvelope = 0.0;   // sound 1.2: how loud this note's pick was, and the one before
     double glideFrom = 0.0, glidePosition = 1.0;
 
     double dcCoefficient = 0.995;
