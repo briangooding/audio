@@ -83,16 +83,11 @@ patch format, saved-state type or sound):
 - **`reference-samples/`** are in the repository only, not in the download or the plugin. Only CC0 or CC BY recordings, with credit in
   `CREDITS.md` (written by `make_reference.py`). Never Pianobook samples: its license forbids sharing or re-synthesis.
 
-The next sound change is **Wind Morph 1.10.0** (sound 1.10), in the same plugin.
+- **Wind Morph 1.10.0** (still `WM_VARIANT 5`): sound 1.10, chosen by `findRadiation` entries with `since = 10` (between the `<1.10>` marks, before the older ones); no
+  engine flag. `darkHz > 0` turns it on: two one-pole low-passes that follow pitch and breath, `loudScale`, `vibBreath`, and a guard of 4.5 dB over the model's level.
+  Flute, oboe, clarinet, bassoon, alto sax, trumpet, horn and trombone are **measured** (Iowa pp, mf and ff scales, `tools/measure/dynamics/`); how fast a note
+  opens (`opening`) is set by hand. Adds the parameter `breathLean` (-1 to 1, the Play page's up and down, last in the layout): it works on every
+  sound, and at 0 the output is bit-identical. It isn't the `Breath` knob, because from sound 1.9 breath is heard relative to that knob.
+  The window is the Stage layout (`MorphPad`, `showPage`, Play and Shape pages), decided by the user.
 
-**Decided by the user (2026-12-30), for the next build:**
-
-- **Use the Stage interface** (branch `br/wind-morph-stage`: a Play page with a morph and vibrato pad, and a Shape page with the knobs)
-  as Wind Morph's window from the next build on. Bring over its editor and tests only. Leave out its test name (`Wind Morph Stage`), plugin code
-  `WmSt`, bundle ID, version 1.6.3, workflow changes and the `STAGE TEST` label in the header: the plugin stays `Wind Morph`, `Wmp1`, `com.windmorph.plugin`.
-- **The Stage pad's up/down controls breath, not vibrato** (the branch has it on `a_vibDepth` / `b_vibDepth`; relabel "More vibrato" / "Less vibrato").
-- **Sound 1.10 is written and measured, waiting for the user to approve the before/after audio** (branch `br/wind-morph-1.10-sound`, engine only):
-  eight instruments fitted to the Iowa pp, mf and ff scales (even harmonics, body tone, darker soft notes, vibrato). It still needs the plugin
-  wiring, tests, README, CompatCheck and the Stage window before release as 1.10.0.
-- **No new Wind Morph build until the DSP improvements are agreed with the user.** Both go out together. A push that changes `wind-morph/` starts
-  a build, so put `[skip ci]` in the message of a commit that only changes notes, and remove this section once that build is out.
+The next sound change is **Wind Morph 1.11.0** (sound 1.11), in the same plugin. Ideas left: recordings for piccolo and recorder, the lowest horn notes' start.

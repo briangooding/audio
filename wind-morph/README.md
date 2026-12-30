@@ -128,6 +128,7 @@ that an older sound doesn't have are greyed out on it.
 | 1.7 | Wind Morph 1.7.0 | Quicker attacks on every instrument, most on low notes, and far fewer that blare or crack |
 | 1.8 | Wind Morph 1.8.0 | Steadier starts: no click on re-tongued notes, repeated low notes in tune, smoother slow attacks, fuller morphs |
 | 1.9 | Wind Morph 1.9.0 | Breath you can hear: playing harder is louder and brighter on every instrument, flutes most of all; fuller sax, oboe, bassoon, suona and shehnai; a less sterile clarinet |
+| 1.10 | Wind Morph 1.10.0 | Flute, oboe, clarinet, bassoon, alto sax, trumpet, horn and trombone fitted to recordings from soft to loud: darker soft notes, a fuller flute, vibrato that moves the breath |
 
 **Before 1.5.0** each version was a separate plugin (Wind Morph, Wind Morph 2
 to 5). Projects made with those keep working:
@@ -363,7 +364,7 @@ Their Wind Morph 4 sound is unchanged (checked bit for bit).
 
 **Not yet matched:** attacks (real notes speak in 10 to 100 ms at the low end
 where the model takes 100 to 600 ms; shortened in 1.7.0 and 1.8.0, below), the clarinet's harmonic balance, and soft
-dynamics (the recordings are all ff). Sound 1.9 improves the last two by hand, not from recordings.
+dynamics (the recordings are all ff). Sound 1.9 improves the last two by hand, and sound 1.10 fits them to soft, medium and loud recordings.
 
 The source recordings are the University of Iowa Electronic Music Studios'
 Musical Instrument Samples (free for any use). They are not part of this
@@ -683,6 +684,40 @@ The loudness, brightness and clarinet settings were set by hand, **not** fitted 
 says "voiced". The oboe, bassoon and sax keep the filters fitted to recordings in Wind Morph 5, which were fitted to the model's
 old harmonics; only their loudness was trimmed again.
 
+#### Wind Morph 1.10.0
+
+Sound 1.10 makes eight Western instruments sound closer to real ones at every loudness, and the plugin gets a new window.
+Projects on older sounds don't change; choose 1.10 in the **Sound** menu to move one to it.
+
+**The new window.** The **Play** page is one large surface: drag the puck left and right to morph from A to B, up to blow harder
+(louder and brighter) and down to blow softer. The middle is normal breath; double-click to go back to it. It works on every sound version
+and can be automated as **Breath (Play page)**. The knobs for A and B are on the **Shape A and B** page.
+
+**Fitted from soft to loud.** The filters of 1.4 came from loud (ff) notes only. Sound 1.10 is fitted to the University of Iowa's soft, medium and
+loud (pp, mf, ff) scales, on every second note, and checked on the notes in between:
+
+- **Darker soft notes.** A soft real note loses far more of its upper harmonics than of its fundamental. The tone now follows the breath the same
+  way, and a brass note starts dark and opens as the breath fills it.
+- **A fuller flute.** The model's flute had almost no even harmonics: its second was about 33 dB too weak, which made it hollow.
+- **Vibrato of its own.** A flute's vibrato pulses the breath as well as the pitch. A sax brightens as its pitch dips. A trumpet's moves the pitch alone.
+  The other five had no vibrato recordings and keep a light pulse in the breath.
+
+Distance from the recordings, in dB per harmonic (lower is closer), sound 1.9 -> 1.10:
+
+| Instrument | Soft | Medium | Loud |
+| --- | --- | --- | --- |
+| Flute | 17 -> 6 | 18 -> 6 | 16 -> 6 |
+| Oboe | 15 -> 6 | 11 -> 7 | 10 -> 6 |
+| Clarinet | 16 -> 9 | 10 -> 7 | 9 -> 6 |
+| Bassoon | 10 -> 6 | 10 -> 7 | 10 -> 9 |
+| Alto Sax | 16 -> 8 | 9 -> 7 | 8 -> 7 |
+| Trumpet | 14 -> 5 | 7 -> 3 | 6 -> 4 |
+| French Horn | 14 -> 5 | 11 -> 5 | 7 -> 5 |
+| Trombone | 17 -> 6 | 10 -> 5 | 7 -> 6 |
+
+A velocity of 0.8 is about as loud as on 1.9 (within 2 dB). Piccolo, recorder, pan flute and the Eastern instruments are identical to 1.9: these recordings
+don't include them. The lowest French horn notes can still start up to about 6 dB louder than they settle.
+
 ## How to use
 
 ### Install and make your first sound
@@ -843,7 +878,7 @@ notes speak within about 0.2 seconds.
   Wind Morph 1.x, 1 to 4 for the frozen Wind Morph 2 to 5) and the sound versions
 - `Source/WindModel.*`: the physical models, voices, intonation, morph, the
   reference-recording player, Wind Morph 3's Eastern playing, sound 1.6's living
-  playing (`WindVoice::livingBlock`) and the attacks of sounds 1.7 and 1.8 (`WindVoice::startTongue`, `poiseTongue`), and sound 1.9's dynamics (`PerformanceParams::dynamics`; no JUCE, so it can be tested on its own)
+  playing (`WindVoice::livingBlock`) and the attacks of sounds 1.7 and 1.8 (`WindVoice::startTongue`, `poiseTongue`), and sound 1.9's dynamics (`PerformanceParams::dynamics`) and sound 1.10's breath-following tone (`Radiation::darkHz`; no JUCE, so it can be tested on its own)
 - `Source/Instruments.*`: the instrument library, factory patches, the
   Eastern instruments' traditions, Wind Morph 4's traditional ranges and
   the measured radiation (western from sound 1.4, Eastern from 1.5; seven more

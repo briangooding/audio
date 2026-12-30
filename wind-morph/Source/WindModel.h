@@ -108,6 +108,10 @@ struct PerformanceParams
         brighter on every instrument, and a conical bore sounds its even
         harmonics fully. Off, the sound is exactly 1.7's. */
     bool  dynamics      = false;
+
+    /** The Play page's up and down: less breath (to -1) or more (to 1) than the
+        notes ask for, on every sound. 0 changes nothing at all. */
+    float breathLean    = 0.0f;
 };
 
 //==============================================================================
@@ -564,6 +568,7 @@ private:
     // Sound 1.10: how dark the breath makes each slot's tone (see Radiation::darkHz).
     std::array<float, 2> darkA {}, darkB {}, darkPole {}, darkPoleTo {}, darkGain { 1.0f, 1.0f }, darkGainTo { 1.0f, 1.0f };
     dsp::Biquad airLP;
+    float leanGain = 1.0f;         // breathLean on the sounds from before 1.9, where breath is hardly heard
     float opened = 0.0f;           // how far the breath has filled the note, 0 to 1
     std::array<dsp::Biquad, 2> evenHP;                                          // for Radiation::evenHigh
 

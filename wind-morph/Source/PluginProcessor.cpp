@@ -191,6 +191,9 @@ juce::AudioProcessorValueTreeState::ParameterLayout WindMorphProcessor::createPa
     for (int slot = 0; slot < 2; ++slot)
         layout.add (std::make_unique<juce::AudioParameterBool> (juce::ParameterID (slotPrefix (slot) + "refAttack", 6),
                                                                 juce::String (slot == 0 ? "A " : "B ") + "Model Attacks", false));
+    // 1.10.0: the Play page's up and down. In the middle it changes nothing, on any sound.
+    layout.add (std::make_unique<juce::AudioParameterFloat> (juce::ParameterID ("breathLean", 7), "Breath (Play page)",
+                                                             juce::NormalisableRange<float> (-1.0f, 1.0f), 0.0f));
 #endif
     return layout;
 }
@@ -235,6 +238,7 @@ WindMorphProcessor::WindMorphProcessor()
 #if WM_VARIANT >= 5
     for (int slot = 0; slot < 2; ++slot)
         refAttackParam[(size_t) slot] = apvts.getRawParameterValue (slotPrefix (slot) + "refAttack");
+    breathLeanParam = apvts.getRawParameterValue ("breathLean");
 #endif
 
     // A new instance opens on the first factory patch, in the skin last chosen.
@@ -446,6 +450,7 @@ void WindMorphProcessor::applyPatchTree (const juce::ValueTree& patch)
     // Nor one from before 1.6.0 of this.
     setParam ("a_refAttack", 0.0f);
     setParam ("b_refAttack", 0.0f);
+    setParam ("breathLean", 0.0f);
 #endif
     for (const auto& v : patch)
         if (v.hasType ("PARAM"))
@@ -735,6 +740,9 @@ void WindMorphProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::M
     perf.tongued = sound >= 7;
     perf.poised = sound >= 8;
     perf.dynamics = sound >= 9;
+#if WM_VARIANT >= 5
+    perf.breathLean = breathLeanParam->load();
+#endif
     engine.setPerformance (perf);
     engine.setInstruments (readSlot (0), readSlot (1));
 

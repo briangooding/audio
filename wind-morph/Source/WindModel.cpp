@@ -358,6 +358,7 @@ void WindVoice::reset()
     darkA = darkB = darkPole = darkPoleTo = {};
     darkGain = darkGainTo = { 1.0f, 1.0f };
     airLP.reset();
+    leanGain = 1.0f;
     opened = 0.0f;
     wobTimer = 0.0f;
     noteBreath = 1.0f;
@@ -1125,6 +1126,12 @@ void WindVoice::render (float* out, int numSamples, const ControlFrame& c,
             breathTarget = std::min (breathTarget, 0.9f);
     }
 
+    // The Play page's breath: a third of it reaches the bore, so no note cracks, and the
+    // rest is added to the loudness and brightness below.
+    const float lean = c.perf.breathLean < 0.0f ? c.perf.breathLean : 0.3f * c.perf.breathLean;
+    if (lean != 0.0f)
+        breathTarget = clamp01 (breathTarget * std::exp (0.35f * lean));
+
     easternBlock (c, blockSeconds);
 
     // Pitch (control rate): glide, scoop, delayed vibrato and slow drift.
@@ -1375,11 +1382,16 @@ void WindVoice::render (float* out, int numSamples, const ControlFrame& c,
     const float flowCoef = timeCoef (sr, 45.0f);
 
     const bool shaped = c.perf.dynamics;
+    const float leanTo = shaped ? 1.0f : std::exp (1.2f * lean);
+    if (envelope < 0.02f)
+        leanGain = leanTo;
     const float airBeside = c.weights[0] / std::max (1.0e-6f, c.weights[0] + c.weights[1] + c.weights[2]);
     float gainTarget = 1.0f, highTarget = 1.0f;
     if (shaped)
     {
-        const float push = std::log (std::clamp (breathTarget / std::max (0.05f, p.breath * usualBreath * noteBreath), 0.1f, 1.5f));
+        float push = std::log (std::clamp (breathTarget / std::max (0.05f, p.breath * usualBreath * noteBreath), 0.1f, 1.5f));
+        if (lean != 0.0f)
+            push += 0.65f * lean;
         const float loose = 1.0f - 0.6f * east.freeReed;   // a free reed's loudness hardly follows the breath
         float loud = 0.0f, shine = 0.0f, total = 1.0e-6f;
         for (size_t m = 0; m < (size_t) numExciters; ++m)
@@ -1667,6 +1679,13 @@ void WindVoice::render (float* out, int numSamples, const ControlFrame& c,
             modelGain = 1.0f;
 
         y = (y * modelGain + yr) * levelGain * fadeGain;
+        if (leanTo != 1.0f || leanGain != 1.0f)
+        {
+            leanGain += (leanTo - leanGain) * pressureCoef;
+            if (std::abs (leanGain - leanTo) < 1.0e-6f)
+                leanGain = leanTo;
+            y *= leanGain;
+        }
 
         if (! std::isfinite (y))
         {
