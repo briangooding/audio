@@ -24,7 +24,7 @@ namespace
 
     // Sound 1.2. The recordings (University of Iowa guitar) wander far more as a note dies away;
     // a string that is kept going is steadier, so these are set by ear-sized guesses, not fitted.
-    constexpr double driftCents = 2.5, wanderBase = 0.8, wanderPerOctave = 0.9, lockRate = 9.0, brightEdge = 1400.0;
+    constexpr double driftCents = 0.8, wanderBase = 0.12, wanderPerOctave = 0.12, lockRate = 9.0, brightEdge = 2600.0, bloomDb = 9.0;
 
     /** Phase of the attack that gives this envelope level, so a note picked
         again during its release swells on from where it is. */
@@ -258,6 +258,16 @@ double BowEngine::naturalString (double x, double frequency, double pickPosition
         const bool listening = h.sinceNote > 0.02 && h.sinceNote < 0.4;
         const double catchUp = 1.0 - std::exp (-dt / 0.03);
         const double settled = 1.0 - std::exp (-std::max (0.0, h.sinceNote - 0.25) / 0.9);    // the pick's tone gives way to the bow's
+
+        // Feedback: a little more comes back on every trip, so the note grows by itself, slowly
+        // at first, then quickly, until the driver has no more to give. A new note
+        // on a string that is already singing starts part of the way there.
+        const double growth = (1.6 + 1.6 * settings.intensity) * (settings.nylon ? 0.75 : 1.0);
+        if (h.sinceNote < 0.06)
+            h.bloom += (std::min (h.bloom, 0.3) - h.bloom) * catchUp;
+        else
+            h.bloom += growth * h.bloom * (1.0 - h.bloom) * dt * 1.5;
+        h.bloom = std::clamp (h.bloom, 0.03, 1.0);
         const double tilt = (settings.nylon ? 15.0 : 13.0) - 8.0 * brightness;                // dB per octave
         double wanted[count] = {};
         double power = 1.0e-12;
@@ -280,7 +290,7 @@ double BowEngine::naturalString (double x, double frequency, double pickPosition
 
             // Stay in step with the real string for as long as it is clearly there.
             double turn = 0.0;
-            if (fits && h.sinceNote > 0.03 && real > 0.3 * o.level && real > 0.01 * reference)
+            if (fits && h.sinceNote > 0.03 && h.sinceNote < 0.45 && real > 0.3 * o.level && real > 0.01 * reference)
             {
                 const double behind = std::atan2 (o.zIm[2], o.zRe[2]);
                 turn = std::clamp (behind, -1.0, 1.0) * lockRate * dt;
@@ -294,8 +304,11 @@ double BowEngine::naturalString (double x, double frequency, double pickPosition
             // Never far more than the bow could hold, and never a harmonic the guitar didn't have.
             const double own = std::clamp (o.level / reference, steady * 0.0005, steady * 6.0);
             const double keep = 1.0 - 0.3 * settled;
-            const double lost = 1.0 / (1.0 + settled * airy * airy);
-            double a = fits ? std::pow (own, keep) * std::pow (steady, 1.0 - keep) * lost : 0.0;
+            const double lost = 1.0 / (1.0 + 0.5 * settled * airy * airy);
+            // The harmonics bloom after the note does, the higher the later.
+            const double late = smoothStep (h.bloom * 1.6 - 0.1 * std::min (n, 7.0));
+            const double open = n < 1.5 ? 1.0 : 1.0 + (0.5 + 0.9 * settings.intensity) * late;
+            double a = fits ? std::pow (own, keep) * std::pow (steady, 1.0 - keep) * lost * open : 0.0;
 
             if (--o.wanderTime <= 0)
             {
@@ -326,11 +339,12 @@ double BowEngine::naturalString (double x, double frequency, double pickPosition
         }
 
         // As loud as before, but a bright pick's harmonics, all in step, don't spike.
+        const double louder = std::pow (10.0, (bloomDb * (0.6 + 0.4 * settings.intensity)) * smoothStep (h.bloom) / 20.0);
         const double norm = std::min (1.0 / std::sqrt (power), 2.1 / most);
         for (int k = 0; k < count; ++k)
         {
             auto& o = h.one[k];
-            o.heard += (mixed[k] * norm * std::pow (10.0, o.wander / 20.0) - o.heard) * catchUp;
+            o.heard += (mixed[k] * norm * louder * std::pow (10.0, o.wander / 20.0) - o.heard) * catchUp;
         }
     }
     h.tick = (h.tick + 1) % Harmonics::tickLength;
@@ -356,7 +370,11 @@ double BowEngine::naturalString (double x, double frequency, double pickPosition
 
     // A string swings unevenly past a magnet, more the harder it is driven.
     const double bend = 0.03 + 0.07 * settings.intensity;
-    return y + bend * (y * y - 1.0) / (1.0 + 0.1 * y * y);
+    const double z = y + bend * (y * y - 1.0) / (1.0 + 0.1 * y * y);
+
+    // The amplifier runs out of room as the note grows: warmer and brighter, not just louder.
+    const double room = 4.5 - 1.5 * settings.intensity;
+    return room * std::tanh (z / room);
 }
 
 void BowEngine::process (const float* in, float* out, int numSamples) noexcept
@@ -451,7 +469,13 @@ void BowEngine::process (const float* in, float* out, int numSamples) noexcept
             if (gateOpen && quickEnvelope > threshold && quickEnvelope > 2.0 * std::min (quietest[0], quietest[1]))
             {
                 quietest[0] = quietest[1] = quickEnvelope;
-                if (! natural || (quickEnvelope > 1.9 * slowEnvelope && quickEnvelope > 0.05 * std::max (notePeak, lastPeak)))
+                const bool risen = quickEnvelope > 1.9 * slowEnvelope;
+                if (risen && quickEnvelope > 0.05 * std::max (notePeak, lastPeak))
+                    sinceRise = 0;
+
+                // Only a pick nearly as loud as the last one starts the note again. Anything
+                // smaller is a finger or the string itself: the bow plays on.
+                if (! natural || (risen && quickEnvelope > 0.3 * notePeak))
                 {
                     pickLevel = quickEnvelope;
                     levelTime = (int) (0.04 * sampleRate);
@@ -462,6 +486,7 @@ void BowEngine::process (const float* in, float* out, int numSamples) noexcept
                 }
             }
 
+            ++sinceRise;
             if (harmonics.sinceNote < 0.05)
                 notePeak = std::max (notePeak, quickEnvelope);
 
@@ -496,7 +521,8 @@ void BowEngine::process (const float* in, float* out, int numSamples) noexcept
                 const bool harmonic = std::abs (size - 1.0) < 0.05 || std::abs (size - 1.585) < 0.05 || std::abs (size - 2.0) < 0.05;
                 const bool correcting = jump < 0.0 && harmonics.sinceNote < 0.4;     // the first look can be an octave high
                 const bool picked = harmonics.sinceNote < 0.3 && notePeak > 0.12 * lastPeak;
-                if (size > 0.04 && ((harmonic && ! picked && ! correcting) || (size > 1.05 && ! picked) || quickEnvelope < 0.03 * notePeak || (! picked && quickEnvelope < 0.03 * lastPeak)))
+                const bool struck = picked || sinceRise < (int) (0.3 * sampleRate);
+                if (size > 0.04 && ((harmonic && ! picked && ! correcting) || (size > 1.05 && ! struck) || quickEnvelope < 0.03 * notePeak || (! struck && quickEnvelope < 0.03 * lastPeak)))
                     targetLogFrequency = previousTarget;
             }
 
@@ -507,6 +533,7 @@ void BowEngine::process (const float* in, float* out, int numSamples) noexcept
                 glideFrom = logFrequency;
                 glidePosition = 0.0;
                 harmonics.sinceNote = -0.001 * s.glideMs;
+                notePeak = quickEnvelope;
                 for (auto& o : harmonics.one)
                     o.offset = 0.0;
                 if (levelTime == 0)
@@ -549,7 +576,16 @@ void BowEngine::process (const float* in, float* out, int numSamples) noexcept
             logFrequency = glideFrom + (targetLogFrequency - glideFrom) * smoothStep (glidePosition);
         }
         else
-            logFrequency += (targetLogFrequency - logFrequency) * follow;   // vibrato and bends
+        {
+            // Vibrato and bends come through; the few cents a tracker hunts by don't.
+            double step = targetLogFrequency - logFrequency;
+            if (natural)
+            {
+                const double still = 5.0 / 1200.0;
+                step = std::abs (step) < still ? 0.02 * step : step - std::copysign (0.98 * still, step);
+            }
+            logFrequency += step * follow;
+        }
 
         // Envelope.
         switch (stage)
