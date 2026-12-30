@@ -139,6 +139,7 @@ private:
         double sinceNote = 1.0e9;       // seconds since the note began
         double drift = 0.0, driftTo = 0.0;
         int driftTime = 0;
+        double bloom = 0.0;             // how far the feedback has built up, 0 to 1
         unsigned int random = 777u;
 
         double noise() noexcept { random = random * 1664525u + 1013904223u; return (double) (random >> 8) / 8388608.0 - 1.0; }
@@ -173,7 +174,8 @@ private:
     int quietTime = 0;
     double pickLevel = 0.0;             // the level of the newest pick, still being measured
     int levelTime = 0, levelSkip = 0;   // samples left to measure it, and to wait for the old note to clear
-    double notePeak = 0.0, lastPeak = 0.0, slowEnvelope = 0.0;   // sound 1.2: how loud this note's pick was, and the one before
+    double notePeak = 0.0, lastPeak = 0.0, slowEnvelope = 0.0;
+    int sinceRise = 0;   // sound 1.2: how loud this note's pick was, and the one before
     double glideFrom = 0.0, glidePosition = 1.0;
 
     double dcCoefficient = 0.995;
