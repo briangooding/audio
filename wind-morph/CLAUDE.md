@@ -84,3 +84,11 @@ patch format, saved-state type or sound):
   `CREDITS.md` (written by `make_reference.py`). Never Pianobook samples: its license forbids sharing or re-synthesis.
 
 The next sound change is **Wind Morph 1.10.0** (sound 1.10), in the same plugin.
+
+**Decided by the user (2026-12-30), for the next build:**
+
+- **Use the Stage interface** (branch `br/wind-morph-stage`: a Play page with a morph and vibrato pad, and a Shape page with the knobs)
+  as Wind Morph's window from the next build on. Bring over its editor and tests only. Leave out its test name (`Wind Morph Stage`), plugin code
+  `WmSt`, bundle ID, version 1.6.3, workflow changes and the `STAGE TEST` label in the header: the plugin stays `Wind Morph`, `Wmp1`, `com.windmorph.plugin`.
+- **No new Wind Morph build until the DSP improvements are agreed with the user.** Both go out together. A push that changes `wind-morph/` starts
+  a build, so put `[skip ci]` in the message of a commit that only changes notes, and remove this section once that build is out.
