@@ -80,8 +80,9 @@ namespace
         wm::PerformanceParams perf;
         perf.enhanced = version >= 2;
         perf.eastern = version >= 3;
-        perf.measured = perf.living = version >= 7;   // 7: sound 1.6, 8: sound 1.7
+        perf.measured = perf.living = version >= 7;   // 7: sound 1.6, 8: sound 1.7, 9: sound 1.8
         perf.tongued = version >= 8;
+        perf.poised = version >= 9;
         perf.drone = 0.0f;   // a drone would confuse the pitch measurements
         return perf;
     }
@@ -99,7 +100,7 @@ namespace
     void testInstruments (int version = 1)
     {
         std::cout << "Instruments: pitch and level across each range (48 kHz)"
-                  << (version >= 8 ? ", on sound 1.7" : version >= 7 ? ", on sound 1.6" : version >= 3 ? ", with Eastern playing" : "") << std::endl;
+                  << (version >= 9 ? ", on sound 1.8" : version >= 8 ? ", on sound 1.7" : version >= 7 ? ", on sound 1.6" : version >= 3 ? ", with Eastern playing" : "") << std::endl;
         const auto perf = perfFor (version);
         const double sr = 48000.0;
         int notes = 0, bad = 0;
@@ -154,7 +155,7 @@ namespace
     void testMorphs (int version = 1)
     {
         std::cout << "Morphing: a held note while the morph sweeps A to B and back"
-                  << (version >= 8 ? ", on sound 1.7" : version >= 7 ? ", on sound 1.6" : version >= 3 ? ", with Eastern playing" : "") << std::endl;
+                  << (version >= 9 ? ", on sound 1.8" : version >= 8 ? ", on sound 1.7" : version >= 7 ? ", on sound 1.6" : version >= 3 ? ", with Eastern playing" : "") << std::endl;
         const auto perf = perfFor (version);
         const double sr = 48000.0;
 
@@ -1216,6 +1217,7 @@ namespace
         perf.measured = sound >= 4;
         perf.living = sound >= 6;
         perf.tongued = sound >= 7;
+        perf.poised = sound >= 8;
         auto pa = da.params, pb = db.params;
         if (tweak) { tweak (pa, perf); tweak (pb, perf); }
         wm::WindEngine e;
@@ -1645,6 +1647,49 @@ namespace
         return a;
     }
 
+    struct Rough { bool finite = true, silent = true; double louder = 0.0; };
+
+    /** Random notes, bends, breath, morphs and extreme knobs: is it finite, does it die away,
+        and how much higher does it peak than the same playing on sound 1.6 (dB, on average)? */
+    Rough playRoughly (int newer)
+    {
+        Rough result;
+        const int runs = 60;
+        const auto& lib = wm::instrumentLibrary();
+        for (int run = 0; run < runs; ++run)
+        {
+            const double sr = run % 3 == 0 ? 44100.0 : run % 3 == 1 ? 48000.0 : 96000.0;
+            double peaks[2] {};
+            for (int sound : { 6, newer })
+            {
+                juce::Random rng (77 + run);   // the same script for both sounds
+                const auto& a = lib[(size_t) rng.nextInt ((int) lib.size())];
+                const auto& b = lib[(size_t) rng.nextInt ((int) lib.size())];
+                const auto x = playSound (a.name, b.name, sound, 5.0, [&] (double t, wm::WindEngine& e)
+                {
+                    if (t > 2.0) { e.allNotesOff(); return; }
+                    if (rng.nextFloat() < 0.02f) e.noteOn (24 + rng.nextInt (84), rng.nextFloat());
+                    if (rng.nextFloat() < 0.01f) e.allNotesOff();
+                    if (rng.nextFloat() < 0.01f) e.setPitchBend (rng.nextFloat() * 2.0f - 1.0f);
+                    if (rng.nextFloat() < 0.01f) e.setController (rng.nextFloat());
+                    if (rng.nextFloat() < 0.01f) e.setMorph (rng.nextFloat());
+                }, {}, [&] (wm::InstrumentParams& p, wm::PerformanceParams& q)
+                {
+                    for (float* v : { &p.breath, &p.bore, &p.embouchure, &p.brightness, &p.damping, &p.noise, &p.chiff, &p.buzz })
+                        *v = rng.nextBool() ? (rng.nextBool() ? 1.0f : 0.0f) : rng.nextFloat();
+                    p.attack = rng.nextBool() ? 2.0f : 800.0f;
+                    q.mono = rng.nextBool();
+                    q.breathSource = rng.nextBool() ? wm::BreathSource::breathCC : wm::BreathSource::velocity;
+                }, sr);
+                for (float v : x) { result.finite = result.finite && std::isfinite (v); peaks[sound == newer] = juce::jmax (peaks[sound == newer], (double) std::abs (v)); }
+                if (sound == newer)
+                    result.silent = result.silent && rmsOf (x, (int) (4.8 * sr), (int) (0.2 * sr)) < 1.0e-3;
+            }
+            result.louder += 20.0 * std::log10 ((peaks[1] + 1.0e-3) / (peaks[0] + 1.0e-3)) / runs;
+        }
+        return result;
+    }
+
     void testVersion17()
     {
         std::cout << "Wind Morph 1.7: quicker attacks" << std::endl;
@@ -1713,43 +1758,9 @@ namespace
         // 3. Rough treatment: random notes, bends, breath, morphs and knobs stay finite, no louder than the
         // same playing on 1.6 (extreme knobs can be very loud on any sound; the plugin limits its output), and die away.
         {
-            bool finite = true, silent = true;
-            double louder = 0.0;
-            const int runs = 60;
-            const auto& lib = wm::instrumentLibrary();
-            for (int run = 0; run < runs; ++run)
-            {
-                const double sr = run % 3 == 0 ? 44100.0 : run % 3 == 1 ? 48000.0 : 96000.0;
-                double peaks[2] {};
-                for (int sound : { 6, 7 })
-                {
-                    juce::Random rng (77 + run);   // the same script for both sounds
-                    const auto& a = lib[(size_t) rng.nextInt ((int) lib.size())];
-                    const auto& b = lib[(size_t) rng.nextInt ((int) lib.size())];
-                    const auto x = playSound (a.name, b.name, sound, 5.0, [&] (double t, wm::WindEngine& e)
-                    {
-                        if (t > 2.0) { e.allNotesOff(); return; }
-                        if (rng.nextFloat() < 0.02f) e.noteOn (24 + rng.nextInt (84), rng.nextFloat());
-                        if (rng.nextFloat() < 0.01f) e.allNotesOff();
-                        if (rng.nextFloat() < 0.01f) e.setPitchBend (rng.nextFloat() * 2.0f - 1.0f);
-                        if (rng.nextFloat() < 0.01f) e.setController (rng.nextFloat());
-                        if (rng.nextFloat() < 0.01f) e.setMorph (rng.nextFloat());
-                    }, {}, [&] (wm::InstrumentParams& p, wm::PerformanceParams& q)
-                    {
-                        for (float* v : { &p.breath, &p.bore, &p.embouchure, &p.brightness, &p.damping, &p.noise, &p.chiff, &p.buzz })
-                            *v = rng.nextBool() ? (rng.nextBool() ? 1.0f : 0.0f) : rng.nextFloat();
-                        p.attack = rng.nextBool() ? 2.0f : 800.0f;
-                        q.mono = rng.nextBool();
-                        q.breathSource = rng.nextBool() ? wm::BreathSource::breathCC : wm::BreathSource::velocity;
-                    }, sr);
-                    for (float v : x) { finite = finite && std::isfinite (v); peaks[sound - 6] = juce::jmax (peaks[sound - 6], (double) std::abs (v)); }
-                    if (sound == 7)
-                        silent = silent && rmsOf (x, (int) (4.8 * sr), (int) (0.2 * sr)) < 1.0e-3;
-                }
-                louder += 20.0 * std::log10 ((peaks[1] + 1.0e-3) / (peaks[0] + 1.0e-3)) / runs;
-            }
-            check (finite && silent, "random playing at extreme settings stays finite and falls silent when the keys are released");
-            check (louder < 2.5, "and peaks about as high as the same playing on 1.6 (" + juce::String (louder, 1) + " dB on average)");
+            const auto rough = playRoughly (7);
+            check (rough.finite && rough.silent, "random playing at extreme settings stays finite and falls silent when the keys are released");
+            check (rough.louder < 2.5, "and peaks about as high as the same playing on 1.6 (" + juce::String (rough.louder, 1) + " dB on average)");
         }
 
         // 4. A project keeps its sound: 1.6 in, 1.6 out.
@@ -1759,7 +1770,204 @@ namespace
             juce::MemoryBlock state;
             proc.getStateInformation (state);
             other.setStateInformation (state.getData(), (int) state.getSize());
-            check (WindMorphProcessor().getSoundVersion() == 7 && other.getSoundVersion() == 6, "new instances play 1.7; a project on sound 1.6 stays on 1.6");
+            check (other.getSoundVersion() == 6, "a project on sound 1.6 stays on 1.6");
+        }
+    }
+    /** Peak of a note tongued on a new pitch soon after another, in dB over its settled peak. */
+    double retongued (const char* name, int sound, int first, int second, double gap, float vel)
+    {
+        const auto x = playSound (name, name, sound, 1.6 + gap, [=] (double t, wm::WindEngine& e)
+        {
+            if (now (t, 0.0)) e.noteOn (first, vel);
+            if (now (t, 0.6)) e.noteOff (first);
+            if (now (t, 0.6 + gap)) e.noteOn (second, vel);
+        }, {}, steady);
+        const size_t from = (size_t) ((0.6 + gap) * 48000.0), settled = from + 33600;
+        double peak = 0.0, level = 1.0e-9;
+        for (size_t i = from; i < x.size(); ++i)
+            (i < settled ? peak : level) = juce::jmax (i < settled ? peak : level, (double) std::abs (x[i]));
+        return 20.0 * std::log10 (peak / level);
+    }
+
+    void testVersion18()
+    {
+        std::cout << "Wind Morph 1.8: steadier starts" << std::endl;
+        const auto hold = [] (int n, float vel) { return [n, vel] (double t, wm::WindEngine& e) { if (now (t, 0.0)) e.noteOn (n, vel); }; };
+        const auto& lib = wm::instrumentLibrary();
+
+        // 1. As quick as 1.7 or quicker, with nothing blaring at the start, in tune.
+        for (const double sr : { 44100.0, 48000.0, 96000.0 })
+        {
+            juce::String slow, blaring, offPitch;
+            double all17 = 0.0, all18 = 0.0, loudest = 0.0;
+            for (const auto& def : lib)
+            {
+                wm::NoteRange r;
+                wm::traditionalRange (def.name, r);
+                double before = 0.0, after = 0.0;
+                for (int n : { r.low, r.low + 3, r.low + 7 })
+                    for (float vel : { 0.35f, 0.9f })
+                    {
+                        const auto y = playSound (def.name, def.name, 8, 3.0, hold (n, vel), {}, steady, sr);
+                        const auto a = attackOf (playSound (def.name, def.name, 7, 3.0, hold (n, vel), {}, steady, sr), sr, n), b = attackOf (y, sr, n);
+                        const juce::String where = " " + juce::String (def.name) + " " + juce::String (n);
+                        before += a.speak / 6.0;
+                        after += b.speak / 6.0;
+                        loudest = juce::jmax (loudest, b.loudest);
+                        if (b.loudest > 6.0) blaring << where << "=" << juce::String (b.loudest, 1) << "dB";
+                        double cents = 0.0;
+                        for (double at : { 1.9, 2.1, 2.3, 2.5, 2.7 })
+                            cents += std::remainder (1200.0 * std::log2 (detectPitch (y, (int) (at * sr), sr, midiHz (n)) / midiHz (n)), 1200.0) / 5.0;
+                        if (std::abs (cents) > 12.0) offPitch << where << "=" << juce::String (cents, 0) << "c";
+                    }
+                all17 += before / (double) lib.size();
+                all18 += after / (double) lib.size();
+                if (after > 1.05 * before || after > 170.0)
+                    slow << " " << def.name << " " << juce::String (before, 0) << "->" << juce::String (after, 0) << "ms";
+            }
+            const juce::String at = juce::String (sr / 1000.0, 1) + " kHz: ";
+            check (slow.isEmpty() && all18 < 0.9 * all17, at + "low notes speak at least as soon as on 1.7 (" + juce::String (all17, 0) + " -> " + juce::String (all18, 0) + " ms on average)" + slow);
+            check (blaring.isEmpty(), at + "no note starts more than 6 dB above its settled level (at most " + juce::String (loudest, 1) + ")" + blaring);
+            check (offPitch.isEmpty(), at + "and in tune" + offPitch);
+        }
+
+        // 2. Held notes keep 1.6's level. Some notes can settle in one of two tones and the breath noise
+        // picks which, on 1.6 too, so compare the middle of five takes with different noise.
+        {
+            juce::String off;
+            int count = 0, notes = 0;
+            for (const auto& def : lib)
+            {
+                wm::NoteRange r;
+                wm::traditionalRange (def.name, r);
+                for (int n : { r.low, r.low + 3, r.low + 7 })
+                    for (float vel : { 0.35f, 0.9f })
+                    {
+                        double middle[2] {};
+                        for (int sound : { 6, 8 })
+                        {
+                            std::array<double, 5> takes {};
+                            for (size_t k = 0; k < takes.size(); ++k)
+                            {
+                                const double start = 0.02 * (double) k;   // a note cut off by a reset leaves the noise somewhere else
+                                const auto x = playSound (def.name, def.name, sound, 2.6, [&] (double t, wm::WindEngine& e)
+                                {
+                                    if (k > 0 && now (t, 0.0)) e.noteOn (n, vel);
+                                    if (now (t, start)) { if (k > 0) e.reset(); e.noteOn (n, vel); }
+                                }, {}, steady);
+                                takes[k] = rmsOf (x, (int) (2.0 * 48000.0), (int) (0.6 * 48000.0));
+                            }
+                            std::sort (takes.begin(), takes.end());
+                            middle[sound == 8] = takes[2];
+                        }
+                        ++notes;
+                        const double dB = 20.0 * std::log10 (middle[1] / middle[0]);
+                        if (std::abs (dB) > 1.0) { ++count; off << " " << def.name << " " << n << "=" << juce::String (dB, 1) << "dB"; }
+                    }
+            }
+            check (count <= 1, "held notes are as loud as on 1.6, but for " + juce::String (count) + " of " + juce::String (notes) + off);
+        }
+
+        // 3. Tonguing a new pitch while the last note still sounds doesn't click.
+        for (const auto family : { wm::Exciter::jet, wm::Exciter::reed, wm::Exciter::lips })
+        {
+            double mean[2] {}, worst[2] {};
+            int count = 0;
+            for (const auto& def : lib)
+            {
+                if (def.params.exciter != (int) family) continue;
+                wm::NoteRange r;
+                wm::traditionalRange (def.name, r);
+                for (double gap : { 0.04, 0.06, 0.09 })
+                    for (int step : { -5, 2, 5 })
+                        for (int from : { r.low + 5, r.low + 9 })
+                        {
+                            for (int sound : { 6, 8 })
+                            {
+                                const double over = retongued (def.name, sound, from, from + step, gap, 0.8f);
+                                mean[sound == 8] += over;
+                                worst[sound == 8] = juce::jmax (worst[sound == 8], over);
+                            }
+                            ++count;
+                        }
+            }
+            const char* names[] { "jets", "reeds", "brass" };
+            const juce::String text = juce::String (names[(int) family]) + " tongued again within 90 ms peak " + juce::String (mean[1] / count, 1) + " dB over the held note (1.6: "
+                                    + juce::String (mean[0] / count, 1) + "), at worst " + juce::String (worst[1], 1) + " (1.6: " + juce::String (worst[0], 1) + ")";
+            if (family == wm::Exciter::jet)       check (mean[1] / count < 0.5 && worst[1] < 3.0, text);
+            else if (family == wm::Exciter::reed) check (mean[1] / count < 0.5 && worst[1] < 6.0, text);
+            else                                  check (mean[1] < 0.75 * mean[0], text);
+        }
+
+        // 4. A repeated low bassoon note starts in tune (the remembered tuning comes in as it fills).
+        {
+            double off[2] {};
+            for (int sound : { 7, 8 })
+                for (int n : { 34, 36, 38 })
+                {
+                    const auto x = playSound ("Bassoon", "Bassoon", sound, 3.0, [n] (double t, wm::WindEngine& e)
+                    {
+                        if (now (t, 0.0)) e.noteOn (n, 0.8f);
+                        if (now (t, 1.2)) e.noteOff (n);
+                        if (now (t, 2.4)) e.noteOn (n, 0.8f);
+                    }, {}, steady);
+                    for (double at : { 2.48, 2.50, 2.52, 2.54, 2.56 })
+                        off[sound == 8] += std::abs (std::remainder (1200.0 * std::log2 (detectPitch (x, (int) (at * 48000.0), 48000.0, midiHz (n)) / midiHz (n)), 1200.0)) / 15.0;
+                }
+            check (off[1] < 25.0 && off[1] < 0.5 * off[0], "a repeated low bassoon note starts " + juce::String (off[1], 0) + " cents off on average (1.7: " + juce::String (off[0], 0) + ")");
+        }
+
+        // 5. The Attack knob still sets the pace, and a slow attack rises without dropping back.
+        {
+            juce::String dipping;
+            bool paced = true;
+            double deepest = 0.0;
+            for (const auto& def : lib)
+            {
+                wm::NoteRange r;
+                wm::traditionalRange (def.name, r);
+                const int n = r.low + 4;
+                double last = 0.0;
+                for (const float ms : { 20.0f, 150.0f, 500.0f, 1000.0f })
+                {
+                    const auto x = playSound (def.name, def.name, 8, ms > 900.0f ? 6.0 : 3.0, hold (n, 0.8f), {}, [ms] (wm::InstrumentParams& p, wm::PerformanceParams& q) { steady (p, q); p.attack = ms; });
+                    const double speak = attackOf (x, 48000.0, n).speak;
+                    paced = paced && speak > last && speak > 0.5 * ms;
+                    last = speak;
+                    if (ms < 900.0f) continue;
+
+                    const auto env = envelopeOf (x, 48000.0, n);
+                    double highest = 0.0, dip = 0.0;
+                    for (size_t i = 300; i < 4000; i += 5)
+                    {
+                        double level = 0.0;
+                        for (size_t k = i - 15; k <= i + 15; ++k) level += env[k] / 31.0;
+                        highest = juce::jmax (highest, level);
+                        if (level > 0.1 * env[4800]) dip = juce::jmax (dip, 20.0 * std::log10 (highest / level));
+                    }
+                    deepest = juce::jmax (deepest, dip);
+                    if (dip > 4.0) dipping << " " << def.name << "=" << juce::String (dip, 1) << "dB";
+                }
+            }
+            check (paced, "a longer Attack setting makes a slower note on every instrument");
+            check (dipping.isEmpty(), "a one-second attack never drops back by more than 4 dB (at most " + juce::String (deepest, 1) + ")" + dipping);
+        }
+
+        // 6. Rough treatment is no louder than on 1.6.
+        {
+            const auto rough = playRoughly (8);
+            check (rough.finite && rough.silent, "random playing at extreme settings stays finite and falls silent when the keys are released");
+            check (rough.louder < 0.0, "and peaks no higher than the same playing on 1.6 (" + juce::String (rough.louder, 1) + " dB on average)");
+        }
+
+        // 7. A project keeps its sound: 1.7 in, 1.7 out.
+        {
+            WindMorphProcessor proc, other;
+            proc.setSoundVersion (7);
+            juce::MemoryBlock state;
+            proc.getStateInformation (state);
+            other.setStateInformation (state.getData(), (int) state.getSize());
+            check (WindMorphProcessor().getSoundVersion() == 8 && other.getSoundVersion() == 7, "new instances play 1.8; a project on sound 1.7 stays on 1.7");
         }
     }
 #endif
@@ -1867,6 +2075,9 @@ int main (int argc, char* argv[])
     testInstruments (8);
     testMorphs (8);
     testVersion17();
+    testInstruments (9);
+    testMorphs (9);
+    testVersion18();
 #endif
     testEditor (outDir);
 

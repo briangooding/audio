@@ -11,7 +11,7 @@ N/A: offline tools, nothing is published.
 - `segments.py`: finds the notes held steadily for at least 0.4 s in a phrase (a YIN pitch tracker), so a
   melody can be measured like single notes.
 - `wmrender.cpp`: renders notes from the model, dry, at 48 kHz. `WM_MEASURED=1` turns on the measured
-  radiation (`WM_SOUND=4` for sound 1.4's); `WM_LIVING=1` adds sound 1.6's playing; `WM_TONGUED=1` adds sound 1.7's quicker attacks; `WM_RAD=...` tries a radiation before it goes in the table.
+  radiation (`WM_SOUND=4` for sound 1.4's); `WM_LIVING=1` adds sound 1.6's playing; `WM_TONGUED=1` adds sound 1.7's quicker attacks (with `WM_POISED=1`, sound 1.8's); `WM_RAD=...` tries a radiation before it goes in the table.
 - `features.py`: the measurements, the same for a recording and the model: harmonic balance,
   brightness (centroid), odd/even balance, breath noise, attack time, and a combined distance.
 - `compare.py` / `summary.py`: the model against every recording, note by note / as one number per instrument.

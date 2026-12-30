@@ -70,7 +70,13 @@ patch format, saved-state type or sound):
   then hands over to the bore; slurs, and notes re-tongued while the last one still sounds, don't use it. The movement is only
   added inside `if (tongueLeft > 0)`, so older sounds run the same arithmetic. No new parameters. The constants at the top of
   `WindModel.cpp` were tuned on the model's own attack time, overshoot and cracks, **not** fitted to recordings. Never call them measured.
+- **Wind Morph 1.8.0** (still `WM_VARIANT 5`): sound 1.8, behind `PerformanceParams::poised` (needs `tongued`). Attack settings per
+  exciter (`WindVoice::poiseTongue`), the tube's length crossfaded on a re-tongued note (`readTube`), the remembered tuning eased in
+  (`easeTuningIn`), a ceiling on each bore's level (`holdLevel`), a faster-falling radiation gain, and a morph's two bores really pulled into
+  step (the `setTarget` after `alignPhases`' nudge). No new parameters. Its constants were searched on the model's own behavior,
+  **not** fitted to recordings. Never call them measured. Compare settled tones by the median of several takes with
+  different noise: many notes have two settled tones, so single takes mislead.
 - **`reference-samples/`** ship in the download, not inside the plugin. Only CC0 or CC BY recordings, with credit in
   `CREDITS.md` (written by `make_reference.py`). Never Pianobook samples: its license forbids sharing or re-synthesis.
 
-The next sound change is **Wind Morph 1.8.0** (sound 1.8), in the same plugin.
+The next sound change is **Wind Morph 1.9.0** (sound 1.9), in the same plugin.

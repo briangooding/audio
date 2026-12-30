@@ -126,6 +126,7 @@ that an older sound doesn't have are greyed out on it.
 | 1.5 | Wind Morph 1.5.0 | Measured Eastern instruments: dizi, bansuri, duduk, ney and shakuhachi matched to recordings |
 | 1.6 | Wind Morph 1.6.0 | Living Eastern playing: half-holes, slides, yuri, the dimo and breath noise that answer to the phrase and the breath; voiced bodies for the other seven Eastern instruments; Model attacks for recordings |
 | 1.7 | Wind Morph 1.7.0 | Quicker attacks on every instrument, most on low notes, and far fewer that blare or crack |
+| 1.8 | Wind Morph 1.8.0 | Steadier starts: no click on re-tongued notes, repeated low notes in tune, smoother slow attacks, fuller morphs |
 
 **Before 1.5.0** each version was a separate plugin (Wind Morph, Wind Morph 2
 to 5). Projects made with those keep working:
@@ -360,7 +361,7 @@ its audio breaks its terms of service and the performances are copyrighted.
 Their Wind Morph 4 sound is unchanged (checked bit for bit).
 
 **Not yet matched:** attacks (real notes speak in 10 to 100 ms at the low end
-where the model takes 100 to 600 ms; shortened in 1.7.0, below), the clarinet's harmonic balance, and soft
+where the model takes 100 to 600 ms; shortened in 1.7.0 and 1.8.0, below), the clarinet's harmonic balance, and soft
 dynamics (the recordings are all ff).
 
 The source recordings are the University of Iowa Electronic Music Studios'
@@ -574,10 +575,74 @@ take about 0.18 s on their lowest notes: pushing them harder made them overshoot
 from 10% to 90% of the level on western instruments, so it compares only roughly with these times from the key.
 The new attacks were tuned on the model's own behavior, **not** fitted to recordings.
 
-**Also different.** A few jet notes (mostly on the flute's lowest octave) and one or two on other instruments can settle in one of two
-tones, and noise used to pick which. They now mostly settle in the plainer one, so the flute's C4 is less bright than on 1.6.
+**Also different.** Some notes, mostly on the flute's lowest octave, can settle in one of two tones, and breath noise picks which.
+That is true of 1.6 as well: over several takes, both usually settle in the same tone. (This section first said
+that 1.7 made them plainer. That came from comparing single takes.)
 On brass, tonguing a new pitch less than about 0.1 s after a sounding note can give a short peak. Sound 1.6 did this too,
-but on 1.7 it is about 1 to 2 dB higher on average.
+but on 1.7 it is up to about 3 dB higher on average. Fixed in 1.8.0.
+
+#### Wind Morph 1.8.0
+
+Sound 1.8 finishes what 1.7 began: low notes speak a little sooner still, and starts are steadier. An older
+project moves to it by choosing 1.8 in the **Sound** menu; projects on older sounds don't change.
+
+- **No click on re-tongued notes.** Tonguing a new pitch while the last note still sounded changed the tube's length
+  in one sample. That made a click, which echoed along the tube: up to 20 dB over the note on brass, more on reeds, in every
+  earlier sound. The length now moves over 8 ms. A note tongued 40 to 90 ms after another now peaks 1.3 dB over its held
+  level on brass on average (1.6: 3.9, 1.7: 4.6) and 0.1 dB on reeds (1.6: 1.6).
+- **Repeated low notes start in tune.** A bore needs less tuning correction while it is quiet, but the remembered correction
+  was used in full from the first moment, so repeated low bassoon notes started 60 to 110 cents flat. It now comes
+  in as the note fills.
+- **Attacks shaped for each kind of exciter.** Clarinet-like reeds are helped until they can sound by themselves; cones
+  are let go of sooner, so they don't roar; the lips move further. The tone starts above a certain breath, as on a real
+  instrument, then comes up faster than the breath, so most rise times are as short as on 1.6 again (not on the duduk, hichiriki, shehnai, bawu and piccolo). The breath is calmer while
+  the player starts the note, which removes the extra air 1.7 had on the ney and xiao.
+- **Slow Attack settings rise smoothly.** On 1.7 a one-second attack could drop back by up to 16 dB on the way (hulusi); now by at most
+  about 4 dB.
+- **No more sound than the breath can make.** The most each bore can put out now follows the breath. Settled notes never
+  reach that limit; roars and extreme settings do.
+- **Fuller morphs.** Halfway between two kinds of instrument, their bores could stay stuck out of step and thin the sound.
+  They now fall into step: *Xiao to French Horn* used to vary by up to 12 dB through a morph, and now varies by 3.
+
+Time from the key to 90% of the settled level, and rise (10% to 90%), in ms, on sounds 1.6 / 1.7 / 1.8, dry at 48 kHz:
+
+| Instrument | Lowest note | Lowest octave, average | Rise, average |
+| --- | --- | --- | --- |
+| French Horn (B1) | 868 / 90 / 68 | 705 / 98 / 66 | 584 / 86 / 55 |
+| Trombone (E2) | 616 / 182 / 110 | 496 / 150 / 69 | 487 / 142 / 59 |
+| Bassoon (Bb1) | 477 / 85 / 77 | 492 / 110 / 78 | 430 / 89 / 49 |
+| Trumpet (E3) | 288 / 113 / 44 | 257 / 99 / 55 | 198 / 88 / 45 |
+| Alto Sax (C#3) | 270 / 182 / 130 | 236 / 137 / 92 | 199 / 118 / 70 |
+| Oboe (Bb3) | 186 / 96 / 56 | 178 / 93 / 82 | 90 / 55 / 56 |
+| Clarinet (D3) | 341 / 108 / 65 | 288 / 99 / 68 | 104 / 87 / 55 |
+| Flute (C4) | 156 / 94 / 94 | 138 / 89 / 87 | 56 / 72 / 53 |
+| Piccolo (D5) | 81 / 56 / 55 | 75 / 54 / 51 | 25 / 44 / 34 |
+| Recorder (F4) | 113 / 62 / 62 | 92 / 55 / 54 | 77 / 45 / 40 |
+| Pan Flute (G4) | 138 / 98 / 94 | 120 / 92 / 86 | 49 / 78 / 54 |
+| Duduk (F#3) | 409 / 219 / 156 | 364 / 193 / 137 | 86 / 178 / 112 |
+| Ney (G3) | 275 / 116 / 113 | 290 / 108 / 107 | 138 / 59 / 16 |
+| Xiao (G3) | 325 / 171 / 171 | 258 / 154 / 147 | 88 / 111 / 68 |
+| Bansuri (A3) | 230 / 139 / 139 | 209 / 125 / 122 | 72 / 92 / 58 |
+| Shakuhachi (D4) | 154 / 107 / 104 | 140 / 103 / 91 | 54 / 66 / 39 |
+| Dizi (G4) | 107 / 68 / 67 | 94 / 61 / 59 | 36 / 41 / 26 |
+| Hulusi (C4) | 274 / 98 / 60 | 247 / 105 / 66 | 60 / 95 / 53 |
+| Bawu (C4) | 254 / 113 / 79 | 237 / 120 / 94 | 69 / 108 / 80 |
+| Sheng (G3) | 302 / 106 / 70 | 261 / 95 / 72 | 88 / 84 / 60 |
+| Shehnai (A3) | 235 / 106 / 97 | 189 / 97 / 94 | 59 / 65 / 74 |
+| Hichiriki (F4) | 168 / 108 / 94 | 154 / 97 / 91 | 48 / 76 / 75 |
+| Suona (F4) | 133 / 73 / 76 | 115 / 71 / 68 | 48 / 39 / 50 |
+
+44.1 and 96 kHz give much the same.
+
+**What is still slow, and why.** On the xiao, bansuri, duduk and ney, the **Attack** setting is what is left: at their 70 to 110 ms
+the breath itself takes 160 to 250 ms to reach 90%, and the note already gets there sooner. Turn Attack down for a harder start.
+The alto sax (0.13 s on its lowest note) and trombone (0.11 s) are still a little slower than their breath.
+
+**Not perfect.** A brass note tongued on a new pitch within 90 ms of the last can still peak by 10 to 14 dB in rare
+cases (1.6: up to 21). The bassoon's first low note, before its tuning is learned, still wavers by about 16 cents on average in its first 0.3
+seconds. With Attack at one second, trumpet and trombone notes come in more suddenly than on 1.7 (but less than on 1.6).
+
+As for 1.7, the settings were chosen by measuring the model's own behavior, **not** fitted to recordings.
 
 ## How to use
 
@@ -704,6 +769,9 @@ speak sooner than on 1.6 on every instrument, none starts with a blare, and held
 tuning; that the Attack knob still sets the pace; that random playing at extreme settings stays finite, dies
 away and peaks about as high as on 1.6; and
 that a project on sound 1.6 stays there.
+For 1.8.0 it does the same on sound 1.8, with tighter limits, and checks that re-tongued notes don't click, a repeated
+low bassoon note starts in tune, a one-second attack never drops back by more than 4 dB, held notes are as loud as on 1.6 (the middle of
+five takes with different noise), and extreme playing peaks no higher than on 1.6.
 Given an output directory it
 writes demo recordings and screenshots there. The host check loads the built
 VST3 through a VST3 host and plays a note. The compatibility check loads an
@@ -715,7 +783,7 @@ Run it against every earlier release before each new version.
 
 #### Known limits
 
-These describe sounds 1.0 to 1.6. On sound 1.7 low notes speak in about 0.05 to 0.26 seconds and none tested
+These describe sounds 1.0 to 1.6. On sounds 1.7 and 1.8 low notes speak in about 0.05 to 0.26 seconds and none tested
 blares at the start, though the lowest bassoon notes can still waver in pitch for the first 0.3 seconds.
 
 The lowest note or two of the conical reeds (alto sax, bassoon, suona,
@@ -736,7 +804,7 @@ notes speak within about 0.2 seconds.
   Wind Morph 1.x, 1 to 4 for the frozen Wind Morph 2 to 5) and the sound versions
 - `Source/WindModel.*`: the physical models, voices, intonation, morph, the
   reference-recording player, Wind Morph 3's Eastern playing, sound 1.6's living
-  playing (`WindVoice::livingBlock`) and sound 1.7's attacks (`WindVoice::startTongue`; no JUCE, so it can be tested on its own)
+  playing (`WindVoice::livingBlock`) and the attacks of sounds 1.7 and 1.8 (`WindVoice::startTongue`, `poiseTongue`; no JUCE, so it can be tested on its own)
 - `Source/Instruments.*`: the instrument library, factory patches, the
   Eastern instruments' traditions, Wind Morph 4's traditional ranges and
   the measured radiation (western from sound 1.4, Eastern from 1.5; seven more

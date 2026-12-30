@@ -96,6 +96,13 @@ struct PerformanceParams
         grow out of breath noise (slowest on low notes). Off, the sound is
         exactly 1.6's. */
     bool  tongued       = false;
+
+    /** Sound 1.8: steadier starts. Refines `tongued` (which it needs): the tube
+        no longer clicks when a sounding note is tongued again on a new pitch,
+        remembered tuning comes in as the note fills, slow attacks don't dip,
+        and no note gets louder than its breath can hold. Off, the sound is
+        exactly 1.7's. */
+    bool  poised        = false;
 };
 
 //==============================================================================
@@ -378,12 +385,16 @@ private:
 
     void updateCoefficients (const ControlFrame&) noexcept;
     void startTongue (const ControlFrame&) noexcept;
+    void poiseTongue (const ControlFrame&, float total) noexcept;
+    void easeTuningIn (const ControlFrame&, float blockSeconds) noexcept;
+    float readTube (const dsp::Delay&, float delay, float oldDelay) const noexcept;
+    float holdLevel (Model, float) noexcept;
     float tickJet (float pressure) noexcept;
     float tickReed (float pressure) noexcept;
     float tickLips (float pressure) noexcept;
     float modelFreq (int model) const noexcept
     {
-        return currentFreq * std::exp2 ((intonation[(size_t) model].getCents() + phaseTrim[(size_t) model]) / 1200.0f);
+        return currentFreq * std::exp2 ((intonation[(size_t) model].getCents() * tuneIn[(size_t) model] + phaseTrim[(size_t) model]) / 1200.0f);
     }
 
     /** During a morph between exciters, keeps the quieter model's fundamental
@@ -517,6 +528,18 @@ private:
     float tongueAmt = 0.0f, tongueEase = 0.0f, tonguePhase = 0.0f, tongueInc = 0.0f, tongueStep = 0.0f, tongueHold = 0.8f, tongueBreath = 0.0f;
     float tongue = 0.0f;               // this sample's movement, -1..1
     float reedTongue = 0.0f;           // how far it moves the reed, by the shape of the bore
+
+    // Sound 1.8: steadier starts.
+    bool poised = false;
+    bool settling = false;                                       // the remembered tuning is still coming in
+    std::array<float, numModels> tuneIn { 1.0f, 1.0f, 1.0f };    // how much of it is in use, 0..1
+    float rampFrom = 0.0f, rampScale = 1.0f;                     // the breath at which the exciter starts to move
+    float calm = 0.0f;                                           // how much steadier the breath is while it does
+    float lipMove = 0.0f;                                        // the lips' movement, which leads the pitch's phase a little
+    float changing = 0.0f, changeStep = 0.0f;                    // 1..0 while the tube changes to a re-tongued note's length
+    float oldJetBore = 0.0f, oldJet = 0.0f, oldReed = 0.0f, oldLip = 0.0f;   // its lengths before that
+    std::array<float, numModels> peakNow {}, ceiling {};         // each bore's peak now, and the most the breath can hold
+    float peakDecay = 0.999f;
 
     float halfSmooth = 0.0f, tuneSmooth = 0.0f, airFollow = 0.0f, dronePhase = 0.0f, droneEnv = 0.0f;
 };
