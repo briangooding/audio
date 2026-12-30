@@ -23,6 +23,9 @@ public:
     void mouseUp (const juce::MouseEvent&) override;
     void mouseDoubleClick (const juce::MouseEvent&) override;
 
+    /** Photo Freq 3: arrows move the selected part, Shift+arrows resize it, Home selects everything. */
+    bool keyPressed (const juce::KeyPress&) override;
+
 private:
     /** Region in picture fractions: x from the left, y from the bottom. */
     struct Region
@@ -70,6 +73,9 @@ public:
     void paint (juce::Graphics&) override;
     void resized() override;
 
+    /** Photo Freq 3: how much the whole interface is shrunk to fit a small window (1 is full size). */
+    float getUiScale() const;
+
     bool isInterestedInFileDrag (const juce::StringArray& files) override;
     void fileDragEnter (const juce::StringArray&, int, int) override;
     void fileDragExit (const juce::StringArray&) override;
@@ -83,6 +89,7 @@ private:
         juce::Slider slider { juce::Slider::RotaryHorizontalVerticalDrag, juce::Slider::TextBoxBelow };
         juce::Label label;
         std::unique_ptr<APVTS::SliderAttachment> attachment;
+        juce::String paramId;
     };
 
     struct Choice
@@ -128,6 +135,11 @@ private:
 
     static juce::String tooltipFor (const juce::String& paramId);
 
+    /** Photo Freq 3: dims controls that do nothing with the current settings, and says why. */
+    void updateInactiveControls();
+    void setKnobState (const juce::String& paramId, const juce::String& title, const juce::String& reason);
+    void showError (const juce::String&);
+
     PhotoToFrequencyProcessor& processor;
     juce::LookAndFeel_V4 lookAndFeel;
 
@@ -147,6 +159,9 @@ private:
     juce::TextButton loadPatchButton { "Load Patch..." };
     std::unique_ptr<juce::TooltipWindow> tooltipWindow;
     float imageAspect = 2.0f;   // width / height of the loaded picture
+    bool imageHasColour = true;
+    bool rememberSize = false;  // set once the constructor has finished sizing the window
+    float uiScale = 1.0f;
 
     juce::OwnedArray<Knob> knobs;
     juce::OwnedArray<Choice> choices;

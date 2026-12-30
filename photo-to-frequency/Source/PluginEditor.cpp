@@ -23,6 +23,29 @@ namespace
 
     constexpr float minRegionSize = 0.02f;
     constexpr float grabDistance = 8.0f;
+    constexpr float keyStep = 0.02f;
+    constexpr int designWidth = 1240;          // Photo Freq 3's narrowest full-size layout
+    constexpr float minUiScale = 0.6f;
+
+    /** False when every pixel is grey, so placing sound by colour can't do anything. */
+    bool hasColour (const juce::Image& image)
+    {
+        if (! image.isValid())
+            return false;
+
+        const int stepX = juce::jmax (1, image.getWidth() / 128), stepY = juce::jmax (1, image.getHeight() / 128);
+
+        for (int y = 0; y < image.getHeight(); y += stepY)
+            for (int x = 0; x < image.getWidth(); x += stepX)
+            {
+                const auto c = image.getPixelAt (x, y);
+
+                if (std::abs ((int) c.getRed() - (int) c.getBlue()) > 6)
+                    return true;
+            }
+
+        return false;
+    }
 
     bool isImageFile (const juce::String& path)
     {
@@ -41,6 +64,13 @@ namespace
 }
 
 //==============================================================================
+/** Photo Freq 3 uses US spelling on screen. The older plugins keep the text they shipped with. */
+static juce::String onScreen (const juce::String& text)
+{
+    return PluginConfig::isFreq3 ? text.replace ("Colour", "Color").replace ("colour", "color").replace ("eighbour", "eighbor")
+                                 : text;
+}
+
 juce::String PhotoToFrequencyEditor::tooltipFor (const juce::String& id)
 {
     // Photo Freq 2 changes or adds these; everything else is shared.
@@ -56,7 +86,7 @@ juce::String PhotoToFrequencyEditor::tooltipFor (const juce::String& id)
     if (PluginConfig::isFreq2)
         for (auto& tip : freq2Tips)
             if (id == tip.first)
-                return tip.second;
+                return onScreen (tip.second);
 
     static const std::pair<const char*, const char*> tips[] =
     {
@@ -94,7 +124,7 @@ juce::String PhotoToFrequencyEditor::tooltipFor (const juce::String& id)
 
     for (auto& tip : tips)
         if (id == tip.first)
-            return tip.second;
+            return onScreen (tip.second);
 
     return {};
 }
@@ -102,7 +132,17 @@ juce::String PhotoToFrequencyEditor::tooltipFor (const juce::String& id)
 //==============================================================================
 PictureView::PictureView (PhotoToFrequencyProcessor& p) : processor (p)
 {
-    if (PluginConfig::isFreq2)
+    if (PluginConfig::isFreq3)
+    {
+        setTitle ("Picture: selected part");
+        setDescription ("Arrow keys move the selected part, Shift and arrow keys resize it, Home selects the whole picture.");
+        setWantsKeyboardFocus (true);
+        setTooltip ("The picture. Left to right is time (right to left with Reverse), bottom to top is pitch and brightness is loudness. "
+                    "Drag on it to choose the part that plays: drag inside the box to move it, an edge or corner to resize it, "
+                    "outside it to draw a new one, and double-click to select everything. Or click it and use the arrow keys "
+                    "(Shift resizes, Home selects everything). The box is saved in patches.");
+    }
+    else if (PluginConfig::isFreq2)
         setTooltip ("The picture. Left to right is time (right to left with Reverse), bottom to top is pitch and brightness is loudness. "
                     "Drag a box to choose the part that plays: drag inside it to move it, an edge or corner to resize it, "
                     "outside it to draw a new one, and double-click to select everything. The box is saved in patches.");
@@ -222,7 +262,11 @@ int PictureView::edgesAt (juce::Point<float> point) const
     if (std::abs (point.y - box.getY()) <= grabDistance)            edges |= topEdge;
     else if (std::abs (point.y - box.getBottom()) <= grabDistance)  edges |= bottomEdge;
 
-    return edges != noEdge ? edges : moveAll;
+    if (edges != noEdge)
+        return edges;
+
+    // A box that fills the picture can't move, so in Photo Freq 3 a drag inside it draws a new one.
+    return PluginConfig::isFreq3 && shownRegion == Region() ? noEdge : moveAll;
 }
 
 void PictureView::mouseMove (const juce::MouseEvent& e)
@@ -320,6 +364,51 @@ void PictureView::mouseDoubleClick (const juce::MouseEvent&)
     setGesture (true);
     writeRegion ({});
     setGesture (false);
+}
+
+bool PictureView::keyPressed (const juce::KeyPress& key)
+{
+    if (! PluginConfig::isFreq3)
+        return false;
+
+    auto r = readRegion();
+
+    if (key.isKeyCode (juce::KeyPress::homeKey))
+        r = {};
+    else
+    {
+        const float dx = key.isKeyCode (juce::KeyPress::rightKey) ? keyStep : key.isKeyCode (juce::KeyPress::leftKey) ? -keyStep : 0.0f;
+        const float dy = key.isKeyCode (juce::KeyPress::upKey) ? keyStep : key.isKeyCode (juce::KeyPress::downKey) ? -keyStep : 0.0f;
+
+        if (juce::exactlyEqual (dx, 0.0f) && juce::exactlyEqual (dy, 0.0f))
+            return false;
+
+        if (key.getModifiers().isShiftDown())
+        {
+            // Right and Up grow the box, Left and Down shrink it, from whichever side has room.
+            auto resize = [] (float& low, float& high, float amount)
+            {
+                const float size = juce::jlimit (minRegionSize, 1.0f, high - low + amount);
+                low = juce::jlimit (0.0f, 1.0f - size, low);
+                high = low + size;
+            };
+
+            resize (r.left, r.right, dx);
+            resize (r.bottom, r.top, dy);
+        }
+        else
+        {
+            const float moveX = juce::jlimit (-r.left, 1.0f - r.right, dx);
+            const float moveY = juce::jlimit (-r.bottom, 1.0f - r.top, dy);
+            r.left += moveX;    r.right += moveX;
+            r.bottom += moveY;  r.top += moveY;
+        }
+    }
+
+    setGesture (true);
+    writeRegion (r);
+    setGesture (false);
+    return true;
 }
 
 void PictureView::paint (juce::Graphics& g)
@@ -521,8 +610,35 @@ PhotoToFrequencyEditor::PhotoToFrequencyEditor (PhotoToFrequencyProcessor& p)
 
     if (PluginConfig::isFreq)
     {
-        setResizeLimits (PluginConfig::isFreq3 ? 1240 : 1180, getFixedHeight() + 200, 2300, getFixedHeight() + 1100);
-        setSize (PluginConfig::isFreq3 ? 1320 : 1280, getFixedHeight() + 400);
+        if (PluginConfig::isFreq3)
+        {
+            // Smaller windows shrink the whole interface, so it fits small screens.
+            setResizeLimits (juce::roundToInt ((float) designWidth * minUiScale),
+                             juce::roundToInt ((float) (getFixedHeight() + 200) * minUiScale),
+                             2300, getFixedHeight() + 1100);
+
+            const auto saved = processor.getEditorSize();
+            int width = 1320;
+
+            if (saved.width > 0)
+                width = saved.width;
+            else if (auto* display = juce::Desktop::getInstance().getDisplays().getPrimaryDisplay())
+            {
+                // First opening: start small enough to fit the screen.
+                const float fit = juce::jmin ((float) display->userArea.getWidth() * 0.95f / 1320.0f,
+                                              (float) display->userArea.getHeight() * 0.85f / (float) (getFixedHeight() + 400));
+                width = juce::roundToInt (1320.0f * juce::jlimit (minUiScale, 1.0f, fit));
+            }
+
+            setSize (width, saved.height > 0 ? saved.height
+                                             : juce::roundToInt ((float) (getFixedHeight() + 400) * juce::jmin (1.0f, (float) width / 1320.0f)));
+        }
+        else
+        {
+            setResizeLimits (1180, getFixedHeight() + 200, 2300, getFixedHeight() + 1100);
+            setSize (1280, getFixedHeight() + 400);
+        }
+
         fitWindowToImage();
     }
     else if (PluginConfig::isSplit)
@@ -536,6 +652,8 @@ PhotoToFrequencyEditor::PhotoToFrequencyEditor (PhotoToFrequencyProcessor& p)
         setSize (900, 620);
     }
 
+    rememberSize = PluginConfig::isFreq3;
+    updateInactiveControls();
     startTimerHz (30);
 }
 
@@ -548,6 +666,7 @@ PhotoToFrequencyEditor::~PhotoToFrequencyEditor()
 PhotoToFrequencyEditor::Knob* PhotoToFrequencyEditor::addKnob (const juce::String& paramId, const juce::String& title)
 {
     auto* knob = knobs.add (new Knob());
+    knob->paramId = paramId;
 
     addAndMakeVisible (knob->slider);
     knob->slider.setTextBoxStyle (juce::Slider::TextBoxBelow, false, 80, 18);
@@ -568,6 +687,10 @@ PhotoToFrequencyEditor::Knob* PhotoToFrequencyEditor::addKnob (const juce::Strin
     knob->label.setFont (uiFont (13.0f));
     knob->label.setColour (juce::Label::textColourId, textColour);
 
+    if (PluginConfig::isFreq3)
+        if (auto* param = processor.apvts.getParameter (paramId))
+            knob->slider.setTitle (param->getName (64));   // the full name: "Filter Attack", not just "Attack"
+
     if (PluginConfig::isFreq)
     {
         knob->slider.setTooltip (tooltipFor (paramId));
@@ -582,7 +705,15 @@ PhotoToFrequencyEditor::Choice* PhotoToFrequencyEditor::addChoice (const juce::S
     auto* choice = choices.add (new Choice());
 
     if (auto* param = dynamic_cast<juce::AudioParameterChoice*> (processor.apvts.getParameter (paramId)))
-        choice->box.addItemList (param->choices, 1);
+    {
+        // Only the text differs: the parameter stores the position in the list.
+        auto items = param->choices;
+
+        for (auto& item : items)
+            item = onScreen (item);
+
+        choice->box.addItemList (items, 1);
+    }
 
     addAndMakeVisible (choice->box);
     choice->attachment = std::make_unique<APVTS::ComboBoxAttachment> (processor.apvts, paramId, choice->box);
@@ -591,6 +722,9 @@ PhotoToFrequencyEditor::Choice* PhotoToFrequencyEditor::addChoice (const juce::S
     choice->label.setText (title, juce::dontSendNotification);
     choice->label.setFont (uiFont (13.0f));
     choice->label.setColour (juce::Label::textColourId, dimText);
+
+    if (PluginConfig::isFreq3)
+        choice->box.setTitle (title);
 
     if (PluginConfig::isFreq)
     {
@@ -628,10 +762,16 @@ void PhotoToFrequencyEditor::fitWindowToImage()
     // The window opens at a height that fits a laptop screen; where the picture
     // would need more, the panel is narrower instead. Enlarging the window
     // enlarges the picture.
-    const int pictureWidth = getWidth() - 2 * margin;
+    const float scale = PluginConfig::isFreq3 ? juce::jmin (1.0f, (float) getWidth() / (float) designWidth) : 1.0f;
+    const int pictureWidth = juce::roundToInt ((float) getWidth() / scale) - 2 * margin;
     const int pictureHeight = juce::jlimit (220, 520, juce::roundToInt ((float) pictureWidth / imageAspect));
+    const auto saved = PluginConfig::isFreq3 ? processor.getEditorSize() : PhotoToFrequencyProcessor::EditorSize();
 
-    setSize (getWidth(), getFixedHeight() + pictureHeight);
+    if (saved.height > 0 && std::abs (saved.aspect - imageAspect) < 0.01f)
+        setSize (saved.width, saved.height);
+    else
+        setSize (getWidth(), juce::roundToInt ((float) (getFixedHeight() + pictureHeight) * scale));
+
     resized();
     repaint();
 }
@@ -639,9 +779,11 @@ void PhotoToFrequencyEditor::fitWindowToImage()
 void PhotoToFrequencyEditor::paint (juce::Graphics& g)
 {
     g.fillAll (background);
+    g.addTransform (juce::AffineTransform::scale (uiScale));
+    const juce::Rectangle<int> whole (juce::roundToInt ((float) getWidth() / uiScale), juce::roundToInt ((float) getHeight() / uiScale));
 
     // Header
-    auto header = getLocalBounds().reduced (margin).removeFromTop (headerHeight - 10);
+    auto header = whole.reduced (margin).removeFromTop (headerHeight - 10);
     g.setColour (textColour);
     g.setFont (uiFont (20.0f, true));
     g.drawText (PluginConfig::displayName,
@@ -657,11 +799,28 @@ void PhotoToFrequencyEditor::paint (juce::Graphics& g)
     if (statusMessage.isEmpty() && patchName.isNotEmpty())
         info = "Patch: " + patchName + "   |   " + (imageName.isNotEmpty() ? imageName : juce::String ("built-in picture"));
 
-    g.drawText (info, header.withTrimmedRight (PluginConfig::isFreq2 ? 600 : PluginConfig::isFreq ? 350 : 240).reduced (8, 0),
-                juce::Justification::centredLeft, true);
+    const auto infoArea = header.withTrimmedRight (PluginConfig::isFreq2 ? 600 : PluginConfig::isFreq ? 350 : 240).reduced (8, 0);
+
+   #if PTF_VARIANT >= 4
+    if (statusMessage.isNotEmpty())
+    {
+        // Errors stand out by shape and weight, not by a slightly different shade.
+        g.setColour (juce::Colours::white);
+        g.fillRoundedRectangle (infoArea.toFloat(), 4.0f);
+        g.setColour (juce::Colours::black);
+        g.setFont (uiFont (13.0f, true));
+        g.drawFittedText ("Error: " + statusMessage, infoArea.reduced (6, 0), juce::Justification::centredLeft, 2);
+    }
+    else
+    {
+        g.drawText (juce::String ("v") + JucePlugin_VersionString + "   |   " + info, infoArea, juce::Justification::centredLeft, true);
+    }
+   #else
+    g.drawText (info, infoArea, juce::Justification::centredLeft, true);
+   #endif
 
     // Controls panel
-    const auto controls = getLocalBounds().reduced (margin).removeFromBottom (getControlsHeight());
+    const auto controls = whole.reduced (margin).removeFromBottom (getControlsHeight());
     g.setColour (panel);
     g.fillRoundedRectangle (controls.toFloat(), 6.0f);
 
@@ -683,7 +842,23 @@ void PhotoToFrequencyEditor::paint (juce::Graphics& g)
 
 void PhotoToFrequencyEditor::resized()
 {
-    auto bounds = getLocalBounds().reduced (margin);
+    uiScale = PluginConfig::isFreq3 ? juce::jmin (1.0f, (float) getWidth() / (float) designWidth,
+                                                  (float) getHeight() / (float) (getFixedHeight() + 200))
+                                    : 1.0f;
+
+    if (uiScale <= 0.0f)
+        return;
+
+    for (auto* child : getChildren())
+        if (dynamic_cast<juce::TooltipWindow*> (child) == nullptr
+             && dynamic_cast<juce::ResizableCornerComponent*> (child) == nullptr)
+            child->setTransform (juce::AffineTransform::scale (uiScale));
+
+    if (rememberSize)
+        processor.setEditorSize ({ getWidth(), getHeight(), imageAspect });
+
+    auto bounds = juce::Rectangle<int> (juce::roundToInt ((float) getWidth() / uiScale),
+                                        juce::roundToInt ((float) getHeight() / uiScale)).reduced (margin);
 
     auto header = bounds.removeFromTop (headerHeight - 10);
     playButton.setBounds (header.removeFromRight (90));
@@ -804,6 +979,7 @@ void PhotoToFrequencyEditor::changeListenerCallback (juce::ChangeBroadcaster*)
 void PhotoToFrequencyEditor::refreshImage()
 {
     picture.setImage (processor.getPreviewImage());
+    imageHasColour = hasColour (processor.getPreviewImage());
     imageName = processor.getImageName();
     patchName = PluginConfig::isFreq2 ? processor.getPatchName() : juce::String();
     fitWindowToImage();
@@ -813,6 +989,97 @@ void PhotoToFrequencyEditor::refreshImage()
 void PhotoToFrequencyEditor::timerCallback()
 {
     picture.refresh();
+
+    if (PluginConfig::isFreq3)
+    {
+        if (playButton.getToggleState() != processor.isPreviewHeld())
+        {
+            playButton.setToggleState (processor.isPreviewHeld(), juce::dontSendNotification);
+            playButton.setButtonText (processor.isPreviewHeld() ? "Stop" : "Play");
+        }
+
+        updateInactiveControls();
+    }
+}
+
+float PhotoToFrequencyEditor::getUiScale() const
+{
+    return uiScale;
+}
+
+void PhotoToFrequencyEditor::setKnobState (const juce::String& paramId, const juce::String& title, const juce::String& reason)
+{
+    for (auto* knob : knobs)
+    {
+        if (knob->paramId != paramId)
+            continue;
+
+        const bool active = reason.isEmpty();
+
+        // Dimmed, not disabled: it can still be set up before it takes effect.
+        knob->slider.setAlpha (active ? 1.0f : 0.4f);
+        knob->label.setText (title, juce::dontSendNotification);
+        knob->slider.setTooltip (active ? tooltipFor (paramId) : reason + "\n\n" + tooltipFor (paramId));
+        knob->label.setTooltip (knob->slider.getTooltip());
+        knob->slider.setDescription (reason);
+    }
+}
+
+void PhotoToFrequencyEditor::updateInactiveControls()
+{
+    if (! PluginConfig::isFreq3)
+        return;
+
+    auto value = [this] (const char* id) { return processor.apvts.getRawParameterValue (id)->load(); };
+
+    const bool harmonic = juce::roundToInt (value ("tuning")) == (int) EngineParams::harmonic;
+    setKnobState ("range", harmonic ? "Range: unused" : "Range",
+                  harmonic ? "Not used now: Tuning is Harmonic." : "");
+
+    const bool mono = juce::roundToInt (value ("stereoSource")) == 0 && ! imageHasColour;
+    setKnobState ("width", mono ? "Width: unused" : "Stereo Width",
+                  mono ? "Not used now: the picture has no color. Set Stereo Source to Alternate or Pitch." : "");
+
+    const bool subOff = value ("subOn") < 0.5f;
+    const bool noEnv = std::abs (value ("filterEnvAmount")) < 0.5f;
+
+    for (auto& group : groups)
+    {
+        juce::String title, reason;
+        std::vector<Knob*>* row = &group.knobs;
+
+        if (group.title.startsWith ("SUB OSC"))
+        {
+            title = subOff ? "SUB OSC (off)" : "SUB OSC";
+            reason = subOff ? "Not used now: the sub oscillator is off." : "";
+        }
+        else if (group.title.startsWith ("FILTER ENVELOPE"))
+        {
+            title = noEnv ? "FILTER ENVELOPE (Env Amount is 0)" : "FILTER ENVELOPE";
+            reason = noEnv ? "Not used now: Env Amount is 0." : "";
+        }
+        else
+            continue;
+
+        for (auto* knob : *row)
+            setKnobState (knob->paramId, knob->label.getText(), reason);
+
+        if (group.title != title)
+        {
+            group.title = title;
+            repaint();
+        }
+    }
+}
+
+void PhotoToFrequencyEditor::showError (const juce::String& message)
+{
+    statusMessage = message;
+
+    if (PluginConfig::isFreq3 && message.isNotEmpty())
+        juce::AccessibilityHandler::postAnnouncement ("Error: " + message,
+                                                      juce::AccessibilityHandler::AnnouncementPriority::high);
+    repaint();
 }
 
 void PhotoToFrequencyEditor::chooseFile()
@@ -835,9 +1102,8 @@ void PhotoToFrequencyEditor::chooseFile()
 
 void PhotoToFrequencyEditor::loadFile (const juce::File& file)
 {
-    statusMessage = processor.loadImageFile (file) ? juce::String()
-                                                   : "Couldn't read " + file.getFileName() + " as a JPG, PNG or GIF";
-    repaint();
+    showError (processor.loadImageFile (file) ? juce::String()
+                                              : "Couldn't read " + file.getFileName() + " as a JPG, PNG or GIF");
 }
 
 juce::File PhotoToFrequencyEditor::getPatchFolder()
@@ -870,9 +1136,10 @@ void PhotoToFrequencyEditor::chooseSavePatch()
                                       return;
 
                                   file = file.withFileExtension (PluginConfig::patchExtension);
-                                  safeThis->statusMessage = safeThis->processor.savePatch (file)
-                                                              ? juce::String()
-                                                              : "Couldn't save the patch to " + file.getFullPathName();
+                                  safeThis->showError (safeThis->processor.savePatch (file)
+                                                         ? juce::String()
+                                                         : "Couldn't save " + file.getFileName() + " in the folder "
+                                                             + file.getParentDirectory().getFileName());
                                   safeThis->refreshImage();
                               });
 }
@@ -896,15 +1163,16 @@ void PhotoToFrequencyEditor::chooseLoadPatch()
 
 void PhotoToFrequencyEditor::loadPatchFile (const juce::File& file)
 {
-    statusMessage = processor.loadPatch (file) ? juce::String()
-                                               : "Couldn't read " + file.getFileName() + " as a " + PluginConfig::displayName + " patch";
+    showError (processor.loadPatch (file) ? juce::String()
+                                          : "Couldn't read " + file.getFileName() + " as a " + PluginConfig::displayName + " patch");
     refreshImage();
 }
 
 bool PhotoToFrequencyEditor::isInterestedInFileDrag (const juce::StringArray& files)
 {
     for (auto& f : files)
-        if (isImageFile (f) || isPatchFile (f))
+        // Photo Freq 3 accepts any file, so it can say why one won't load.
+        if (PluginConfig::isFreq3 || isImageFile (f) || isPatchFile (f))
             return true;
 
     return false;
@@ -938,4 +1206,7 @@ void PhotoToFrequencyEditor::filesDropped (const juce::StringArray& files, int, 
             return;
         }
     }
+
+    if (PluginConfig::isFreq3 && ! files.isEmpty())
+        showError (juce::File (files[0]).getFileName() + " isn't supported. Use a JPG, PNG, GIF or .pfpatch file.");
 }

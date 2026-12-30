@@ -58,6 +58,11 @@ public:
     bool areTooltipsEnabled() const;
     void setTooltipsEnabled (bool);
 
+    /** Photo Freq 3: the window size, and the picture shape it was chosen for. Zeros until set. */
+    struct EditorSize { int width = 0, height = 0; float aspect = 0.0f; };
+    EditorSize getEditorSize() const;
+    void setEditorSize (EditorSize);
+
     /** Photo Freq 2: saves every setting, the picture and the selected part of
         it to a patch file. Message thread only. Returns false if it can't be written. */
     bool savePatch (const juce::File&);

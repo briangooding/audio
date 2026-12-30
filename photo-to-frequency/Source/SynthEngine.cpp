@@ -140,6 +140,15 @@ void SynthEngine::noteOff (int noteId)
             v.release();
 }
 
+bool SynthEngine::isNoteSounding (int noteId) const noexcept
+{
+    for (auto& v : voices)
+        if (v.active && v.noteId == noteId)
+            return true;
+
+    return false;
+}
+
 void SynthEngine::allNotesOff()
 {
     for (auto& v : voices)
