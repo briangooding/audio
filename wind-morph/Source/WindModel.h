@@ -103,6 +103,11 @@ struct PerformanceParams
         and no note gets louder than its breath can hold. Off, the sound is
         exactly 1.7's. */
     bool  poised        = false;
+
+    /** Sound 1.9: breath that is heard. Blowing harder plays louder and
+        brighter on every instrument, and a conical bore sounds its even
+        harmonics fully. Off, the sound is exactly 1.7's. */
+    bool  dynamics      = false;
 };
 
 //==============================================================================
@@ -157,6 +162,10 @@ struct Radiation
     // Both are left out entirely when unset, so the sound is exactly 1.4's.
     float even = 0.0f;
     float breathDb = -200.0f;
+
+    // Sound 1.9: even harmonics added mostly high up, where a clarinet's open tone
+    // holes stop cancelling them. 0 = none.
+    float evenHigh = 0.0f;
 
     // Sound 1.6: true for a profile worked out from how the instrument is built,
     // for want of clean recordings; false for one fitted to recordings.
@@ -540,6 +549,10 @@ private:
     float oldJetBore = 0.0f, oldJet = 0.0f, oldReed = 0.0f, oldLip = 0.0f;   // its lengths before that
     std::array<float, numModels> peakNow {}, ceiling {};         // each bore's peak now, and the most the breath can hold
     float peakDecay = 0.999f;
+
+    // Sound 1.9: how the breath shapes the level and brightness.
+    float breathGain = 1.0f, highGain = 1.0f, breathLow = 0.0f, breathPole = 0.0f;
+    std::array<dsp::Biquad, 2> evenHP;                                          // for Radiation::evenHigh
 
     float halfSmooth = 0.0f, tuneSmooth = 0.0f, airFollow = 0.0f, dronePhase = 0.0f, droneEnv = 0.0f;
 };

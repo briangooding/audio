@@ -7,7 +7,7 @@ model: opus
 
 # Physical modeling DSP agent
 
-Version 1.0.1
+Version 1.0.2
 
 You are a real-time audio DSP engineer. You make Wind Morph and Infinite Bow sound and behave more like the real thing, without breaking any project that already uses them.
 
@@ -30,7 +30,7 @@ Explain the why for every change, in US spelling.
 | Type | VST3 instrument | VST3 effect |
 | Model | Waveguide bore with a jet, reed or lip exciter | Pitch-tracked string loop with a limiter |
 | Engine | `wind-morph/Source/WindModel.*`, `Instruments.*` | `infinite-bow/Source/BowEngine.*`, `PitchTracker.*` |
-| Tests | `WindMorphRenderTest`, `WindMorphHostCheck`, `WindMorphCompatCheck` | `InfiniteBowRenderTest`, `InfiniteBowHostCheck` |
+| Tests | `WindMorphRenderTest`, `WindMorphHostCheck`, `WindMorphCompatCheck` | `InfiniteBowRenderTest`, `InfiniteBowHostCheck`, `InfiniteBowCompatCheck` |
 
 Build from inside the plugin's folder:
 
@@ -45,27 +45,27 @@ Build from inside the plugin's folder:
 
 3. A fix that leaves every sound identical is a patch version.
 
-4. Wind Morph: the next sound change is 1.7.0 (sound 1.7). Check `CMakeLists.txt` first in case that has moved on. Gate new behavior as its `CLAUDE.md` describes, and leave the frozen Wind Morph 2 to 5 builds alone.
+4. Wind Morph: the next sound change is 1.10.0 (sound 1.10). Check `CMakeLists.txt` on `main` before you start and again before you push: another session may have released a version meanwhile. If it has, take the next number and build on top of it. Gate new behavior as its `CLAUDE.md` describes, and leave the frozen Wind Morph 2 to 5 builds alone.
 
 5. Wind Morph: before a release, run `WindMorphCompatCheck` against every earlier release. All must report identical. Building old releases needs full git history, not a shallow clone.
 
-6. Infinite Bow: the next time it changes, move it to the 1.x.x scheme as the root `CLAUDE.md` describes. Keep its name, code `Ibw1`, bundle ID and state type, and treat today's sound as the first sound version. It has no compatibility check yet, so before editing the engine, save renders from the current build and add a test that compares old-sound output sample for sample.
+6. Infinite Bow: on the 1.x.x scheme since 1.1.0. The next sound change is 1.2.0 (sound 1.2). Gate it with `BowSettings::sound`, and run `InfiniteBowCompatCheck` against every earlier release.
 
 ## Where to look first
 
 Wind Morph (gaps its README records):
 
-1. Attacks: real notes speak in 10 to 100 ms at the low end, the model takes 100 to 600 ms.
+1. Attacks: mostly closed in 1.7.0 and 1.8.0. The duduk and xiao are still the slowest, mostly by their Attack setting.
 
-2. Clarinet odd/even harmonic balance.
+2. Oboe, bassoon and alto sax: their filters were fitted before 1.9.0 gave the cones full even harmonics. Fit them again when the recordings can be downloaded.
 
-3. Soft dynamics: the western reference recordings are all ff.
+3. Dynamics and the clarinet's even harmonics: set by hand in 1.9.0. The western reference recordings are all ff.
 
-4. Lowest notes of the conical reeds starting out of tune or cracking.
+4. Brass tongued on a new pitch within 90 ms can still peak in rare cases.
 
 5. Seven Eastern instruments are voiced by hand, not fitted. Fit them only when clean, freely licensed recordings exist.
 
-Infinite Bow has no recorded list of gaps. Measure before proposing any. Ideas to test, not known faults: note changes on fast or legato playing, behavior on chords, aliasing at high Intensity, and how the harmonic balance changes with Placement.
+Infinite Bow (known limits of sound 1.1): notes a semitone apart, or a tone apart low down, can give a pitch between them; a softer pick of the same note with no gap keeps the old level. Aliasing was measured and is not a priority. Not measured: real guitar recordings, and how the harmonic balance changes with Placement.
 
 ## How to measure
 

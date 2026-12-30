@@ -322,10 +322,17 @@ const Radiation* findRadiation (const std::string& name, int soundVersion)
         r.lpHz = lpHz; r.lpQ = lpQ;
         return r;
     };
-    struct Entry { const char* name; Radiation r; float trimLow; std::array<float, 8> trimDb; int since = 4; float even = 0.0f, breathDb = -200.0f; bool voiced = false; };
+    struct Entry { const char* name; Radiation r; float trimLow; std::array<float, 8> trimDb; int since = 4; float even = 0.0f, breathDb = -200.0f; bool voiced = false; float evenHigh = 0.0f; };
     // Then the loudness trim: the first note it was measured at and the dB every 6 semitones up.
     //                                  high-pass    peak 1                 peak 2                 peak 3                 low-pass
     static const std::vector<Entry> table {
+        // Sound 1.9: the same filters, trimmed again now that the cones' even harmonics sound
+        // (a newer sound's entry comes before an older one's).
+        { "Oboe",        make (  69, 0.50f,  287, -18.0f, 0.40f, 1269,  13.4f, 0.63f, 4564,  17.7f, 0.40f, 12337, 1.20f), 58, { -6.2f, -4.9f, -4.8f, -2.1f, 0.3f, -0.0f, 0.1f, 0.1f }, 9 },
+        { "Bassoon",     make (  69, 0.50f,  437,  17.2f, 0.82f,  906,  18.0f, 0.48f, 3990,  17.8f, 0.40f, 12129, 1.20f), 34, { -9.7f, -4.8f, -3.4f, -4.1f, 1.3f, 0.6f, -0.1f, -0.2f }, 9 },
+        { "Alto Sax",    make ( 110, 0.50f,  195, -18.0f, 0.63f, 1520,   5.6f, 1.22f, 2411,   5.7f, 2.55f, 12115, 1.20f), 49, { -3.3f, -3.8f, -3.4f, -2.3f, -1.0f, 0.0f, 0.1f, 0.1f }, 9 },
+        { "Suona",       make (  90, 0.50f,  420,  -13.0f, 0.45f, 1900,   12.0f, 0.75f, 3600,   10.0f, 0.90f, 11000, 0.70f), 65, { -10.6f, -10.1f, -7.8f, -6.8f, -7.1f, -7.1f, -7.1f, -7.1f }, 9, 0.35f, -200.0f, true },
+        { "Shehnai",     make (  80, 0.50f,  380,  -10.0f, 0.50f, 1350,   11.0f, 1.10f, 2900,    9.0f, 1.30f,  8500, 0.70f), 57, { -3.1f, -4.4f, -4.9f, -2.3f, -2.7f, -1.8f, -1.8f, -1.8f }, 9, 0.40f, -200.0f, true },
         { "Oboe",        make (  69, 0.50f,  287, -18.0f, 0.40f, 1269,  13.4f, 0.63f, 4564,  17.7f, 0.40f, 12337, 1.20f), 58, { 2.2f, -2.2f, -6.3f, -1.5f, 0.3f, 0.2f, 0.2f, 0.2f } },   // 34.1 -> 22.5
         { "Bassoon",     make (  69, 0.50f,  437,  17.2f, 0.82f,  906,  18.0f, 0.48f, 3990,  17.8f, 0.40f, 12129, 1.20f), 34, { 7.1f, 9.7f, 5.2f, -0.0f, 2.4f, 0.6f, 0.0f, -0.1f } },   // 33.1 -> 21.3
         { "Alto Sax",    make ( 110, 0.50f,  195, -18.0f, 0.63f, 1520,   5.6f, 1.22f, 2411,   5.7f, 2.55f, 12115, 1.20f), 49, { 2.8f, 3.3f, 0.1f, -2.1f, -0.9f, 0.4f, 0.5f, 0.5f } },   // 32.4 -> 18.4
@@ -353,6 +360,8 @@ const Radiation* findRadiation (const std::string& name, int soundVersion)
         { "Hulusi",      make (  45, 0.50f,  450,   -2.0f, 0.70f, 1400,    6.0f, 0.80f, 3400,   -2.0f, 0.90f,  6500, 0.60f), 60, { -0.4f, -0.3f, 0.0f, 0.1f, 0.1f, 0.1f, 0.1f, 0.1f }, 6, 0.45f, -44.0f, true },
         { "Bawu",        make (  45, 0.50f,  450,   -3.0f, 0.70f, 1600,    7.0f, 0.80f, 3400,    2.0f, 0.90f,  7500, 0.60f), 60, { -0.8f, -1.3f, -0.6f, -0.2f, -0.2f, -0.2f, -0.2f, -0.2f }, 6, 0.45f, -36.0f, true },
         { "Sheng",       make (  50, 0.50f,  450,   -6.0f, 0.60f, 2100,    9.0f, 0.70f, 4600,    7.0f, 0.90f, 11000, 0.70f), 55, { -1.1f, -2.2f, -3.4f, -3.4f, -1.4f, -0.3f, 0.0f, 0.0f }, 6, 0.60f, -200.0f, true },
+        // Sound 1.9: voiced, NOT measured. No filter, only the even harmonics a clarinet's open tone holes let through.
+        { "Clarinet",    make (  20, 0.50f,  500,    0.0f, 1.00f, 1500,    0.0f, 1.00f, 4000,    0.0f, 1.00f, 20000, 0.70f), 50, {}, 9, 0.12f, -200.0f, true, 1.2f },
     };
     static const std::vector<Radiation> radiations = []
     {
@@ -365,6 +374,7 @@ const Radiation* findRadiation (const std::string& name, int soundVersion)
             r.even = e.even;
             r.breathDb = e.breathDb;
             r.voiced = e.voiced;
+            r.evenHigh = e.evenHigh;
             v.push_back (r);
         }
         return v;

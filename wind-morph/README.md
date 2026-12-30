@@ -127,6 +127,7 @@ that an older sound doesn't have are greyed out on it.
 | 1.6 | Wind Morph 1.6.0 | Living Eastern playing: half-holes, slides, yuri, the dimo and breath noise that answer to the phrase and the breath; voiced bodies for the other seven Eastern instruments; Model attacks for recordings |
 | 1.7 | Wind Morph 1.7.0 | Quicker attacks on every instrument, most on low notes, and far fewer that blare or crack |
 | 1.8 | Wind Morph 1.8.0 | Steadier starts: no click on re-tongued notes, repeated low notes in tune, smoother slow attacks, fuller morphs |
+| 1.9 | Wind Morph 1.9.0 | Breath you can hear: playing harder is louder and brighter on every instrument, flutes most of all; fuller sax, oboe, bassoon, suona and shehnai; a less sterile clarinet |
 
 **Before 1.5.0** each version was a separate plugin (Wind Morph, Wind Morph 2
 to 5). Projects made with those keep working:
@@ -362,7 +363,7 @@ Their Wind Morph 4 sound is unchanged (checked bit for bit).
 
 **Not yet matched:** attacks (real notes speak in 10 to 100 ms at the low end
 where the model takes 100 to 600 ms; shortened in 1.7.0 and 1.8.0, below), the clarinet's harmonic balance, and soft
-dynamics (the recordings are all ff).
+dynamics (the recordings are all ff). Sound 1.9 improves the last two by hand, not from recordings.
 
 The source recordings are the University of Iowa Electronic Music Studios'
 Musical Instrument Samples (free for any use). They are not part of this
@@ -644,6 +645,44 @@ seconds. With Attack at one second, trumpet and trombone notes come in more sudd
 
 As for 1.7, the settings were chosen by measuring the model's own behavior, **not** fitted to recordings.
 
+#### Wind Morph 1.9.0
+
+Sound 1.9 answers to how hard you play, and gives the reeds the harmonics their bores should have. Projects on
+older sounds don't change; choose 1.9 in the **Sound** menu to move one to it. There are no new settings.
+
+**Dynamics.** Playing harder barely changed the level: on the flutes, by 0 to 1 dB from the softest to the hardest key.
+**Why:** a waveguide settles at nearly the same swing however hard it is blown, the jet most of all. Now the breath
+(velocity, breath controller, expression or aftertouch) also sets the loudness and the brightness.
+A velocity of 0.8 at the default Velocity Sens is as loud as before, so a project moved to 1.9 keeps its balance, but
+soft notes get softer. For the old, even level, turn **Velocity Sens** down.
+
+| Softest to hardest key | Sound 1.8 | Sound 1.9 |
+| --- | --- | --- |
+| Flutes (nine instruments) | -1.0 to 0.2 dB | 9.5 to 10.8 dB |
+| Clarinet, oboe, bassoon, alto sax, duduk | 0.7 to 2.0 dB | 9.9 to 12.4 dB |
+| Suona, shehnai, hichiriki | 2.5 to 3.2 dB | 11.8 to 13.3 dB |
+| Hulusi, bawu, sheng (free reeds, which hardly follow the breath) | 1.7 to 1.8 dB | 5.4 to 5.9 dB |
+| Trumpet, horn, trombone | 2.7 to 3.2 dB | 12.6 to 13.8 dB |
+
+(Median over each instrument's whole range, dry, at 48 kHz.)
+
+**Conical reeds.** A real sax or oboe sounds even and odd harmonics alike; the model's even ones were 15 to 30 dB
+too weak, so it leaned towards a clarinet. **Why:** it read the tube at half its length and at its full length and
+mixed the two equally, and at even harmonics the two cancel. Sound 1.9 reads a cone (almost) only at its full length.
+
+The bassoon's lowest four notes also start in tune the first time they are played: in the first 0.3 s they could be over 80 cents
+off, and are now within 10. **Why:** a filter in the bore that removes very low frequencies sat too close to those notes. A
+cone read this way fills more slowly, so the reed is pushed harder at the start: the lowest bassoon notes speak about as soon as on 1.8 (up to
+about 30 ms later), alto sax and oboe sooner.
+
+**Clarinet.** It keeps its hollow tone, but its even harmonics were 45 dB or more under the odd ones, far cleaner than a real
+clarinet. **Why it needs its own fix:** a perfect cylinder cancels them, and a real clarinet's open tone holes don't
+let it be perfect, mostly high up. Sound 1.9 adds them there, 10 to 19 dB under the odd ones.
+
+The loudness, brightness and clarinet settings were set by hand, **not** fitted to recordings, so the clarinet's card
+says "voiced". The oboe, bassoon and sax keep the filters fitted to recordings in Wind Morph 5, which were fitted to the model's
+old harmonics; only their loudness was trimmed again.
+
 ## How to use
 
 ### Install and make your first sound
@@ -772,6 +811,9 @@ that a project on sound 1.6 stays there.
 For 1.8.0 it does the same on sound 1.8, with tighter limits, and checks that re-tongued notes don't click, a repeated
 low bassoon note starts in tune, a one-second attack never drops back by more than 4 dB, held notes are as loud as on 1.6 (the middle of
 five takes with different noise), and extreme playing peaks no higher than on 1.6.
+For 1.9.0 it plays every instrument and morph again on sound 1.9 and checks, at 44.1, 48 and 96 kHz, that a hard
+note is at least 7 dB louder than a soft one (4 on free reeds), that velocity 0.8 is as loud as on 1.8, and that both are in tune;
+that a breath controller swell is smooth; the reeds' even harmonics; and random playing at extreme settings.
 Given an output directory it
 writes demo recordings and screenshots there. The host check loads the built
 VST3 through a VST3 host and plays a note. The compatibility check loads an
@@ -783,8 +825,8 @@ Run it against every earlier release before each new version.
 
 #### Known limits
 
-These describe sounds 1.0 to 1.6. On sounds 1.7 and 1.8 low notes speak in about 0.05 to 0.26 seconds and none tested
-blares at the start, though the lowest bassoon notes can still waver in pitch for the first 0.3 seconds.
+These describe sounds 1.0 to 1.6. On sounds 1.7 to 1.9 low notes speak in about 0.05 to 0.26 seconds and none tested
+blares at the start, though the lowest bassoon notes can still waver in pitch for the first 0.3 seconds (not on 1.9).
 
 The lowest note or two of the conical reeds (alto sax, bassoon, suona,
 shehnai) can start out of tune or briefly jump to a higher mode in the first
@@ -804,7 +846,7 @@ notes speak within about 0.2 seconds.
   Wind Morph 1.x, 1 to 4 for the frozen Wind Morph 2 to 5) and the sound versions
 - `Source/WindModel.*`: the physical models, voices, intonation, morph, the
   reference-recording player, Wind Morph 3's Eastern playing, sound 1.6's living
-  playing (`WindVoice::livingBlock`) and the attacks of sounds 1.7 and 1.8 (`WindVoice::startTongue`, `poiseTongue`; no JUCE, so it can be tested on its own)
+  playing (`WindVoice::livingBlock`) and the attacks of sounds 1.7 and 1.8 (`WindVoice::startTongue`, `poiseTongue`), and sound 1.9's dynamics (`PerformanceParams::dynamics`; no JUCE, so it can be tested on its own)
 - `Source/Instruments.*`: the instrument library, factory patches, the
   Eastern instruments' traditions, Wind Morph 4's traditional ranges and
   the measured radiation (western from sound 1.4, Eastern from 1.5; seven more

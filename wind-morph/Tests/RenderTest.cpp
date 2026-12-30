@@ -80,9 +80,10 @@ namespace
         wm::PerformanceParams perf;
         perf.enhanced = version >= 2;
         perf.eastern = version >= 3;
-        perf.measured = perf.living = version >= 7;   // 7: sound 1.6, 8: sound 1.7, 9: sound 1.8
+        perf.measured = perf.living = version >= 7;   // 7: sound 1.6, 8: sound 1.7, 9: sound 1.8, 10: sound 1.9
         perf.tongued = version >= 8;
         perf.poised = version >= 9;
+        perf.dynamics = version >= 10;
         perf.drone = 0.0f;   // a drone would confuse the pitch measurements
         return perf;
     }
@@ -94,13 +95,13 @@ namespace
         e.setPerformance (perf);
         e.setTraditions (wm::findTradition (a.name), wm::findTradition (b.name));
         if (perf.living)
-            e.setRadiations (wm::findRadiation (a.name, 6), wm::findRadiation (b.name, 6));
+            e.setRadiations (wm::findRadiation (a.name, perf.dynamics ? 9 : 6), wm::findRadiation (b.name, perf.dynamics ? 9 : 6));
     }
 
     void testInstruments (int version = 1)
     {
         std::cout << "Instruments: pitch and level across each range (48 kHz)"
-                  << (version >= 9 ? ", on sound 1.8" : version >= 8 ? ", on sound 1.7" : version >= 7 ? ", on sound 1.6" : version >= 3 ? ", with Eastern playing" : "") << std::endl;
+                  << (version >= 10 ? ", on sound 1.9" : version >= 9 ? ", on sound 1.8" : version >= 8 ? ", on sound 1.7" : version >= 7 ? ", on sound 1.6" : version >= 3 ? ", with Eastern playing" : "") << std::endl;
         const auto perf = perfFor (version);
         const double sr = 48000.0;
         int notes = 0, bad = 0;
@@ -155,7 +156,7 @@ namespace
     void testMorphs (int version = 1)
     {
         std::cout << "Morphing: a held note while the morph sweeps A to B and back"
-                  << (version >= 9 ? ", on sound 1.8" : version >= 8 ? ", on sound 1.7" : version >= 7 ? ", on sound 1.6" : version >= 3 ? ", with Eastern playing" : "") << std::endl;
+                  << (version >= 10 ? ", on sound 1.9" : version >= 9 ? ", on sound 1.8" : version >= 8 ? ", on sound 1.7" : version >= 7 ? ", on sound 1.6" : version >= 3 ? ", with Eastern playing" : "") << std::endl;
         const auto perf = perfFor (version);
         const double sr = 48000.0;
 
@@ -1218,6 +1219,7 @@ namespace
         perf.living = sound >= 6;
         perf.tongued = sound >= 7;
         perf.poised = sound >= 8;
+        perf.dynamics = sound >= 9;
         auto pa = da.params, pb = db.params;
         if (tweak) { tweak (pa, perf); tweak (pb, perf); }
         wm::WindEngine e;
@@ -1967,7 +1969,185 @@ namespace
             juce::MemoryBlock state;
             proc.getStateInformation (state);
             other.setStateInformation (state.getData(), (int) state.getSize());
-            check (WindMorphProcessor().getSoundVersion() == 8 && other.getSoundVersion() == 7, "new instances play 1.8; a project on sound 1.7 stays on 1.7");
+            check (other.getSoundVersion() == 7, "a project on sound 1.7 stays on 1.7");
+        }
+    }
+
+    /** Harmonic h's level in dB over the fundamental, over half a second from `at`. */
+    double harmonicDb (const std::vector<float>& x, double at, int note, int h)
+    {
+        const auto level = [&] (double hz)
+        {
+            const int from = (int) (at * 48000.0), n = 24000;
+            double re = 0.0, im = 0.0;
+            for (int i = 0; i < n; ++i)
+            {
+                const double w = 0.5 - 0.5 * std::cos (juce::MathConstants<double>::twoPi * i / n);
+                const double ph = juce::MathConstants<double>::twoPi * hz * i / 48000.0;
+                re += w * x[(size_t) (from + i)] * std::cos (ph);
+                im += w * x[(size_t) (from + i)] * std::sin (ph);
+            }
+            return std::sqrt (re * re + im * im);
+        };
+        // The breath wavers the pitch by a few cents, so take the strongest nearby.
+        double fund = 1.0e-9, harm = 1.0e-9;
+        for (double c = -14.0; c <= 14.0; c += 2.0)
+        {
+            const double f = midiHz (note) * std::exp2 (c / 1200.0);
+            fund = juce::jmax (fund, level (f));
+            harm = juce::jmax (harm, level (f * h));
+        }
+        return 20.0 * std::log10 (harm / fund);
+    }
+
+    /** How far off pitch, in cents, by the best-matching lag within a fifth of the note. detectPitch searches
+        four octaves, and on the lowest brass notes it can pick a lag between two harmonics instead. */
+    double centsNear (const std::vector<float>& x, double at, double sr, int note)
+    {
+        const double period = sr / midiHz (note);
+        const int start = (int) (at * sr), window = (int) (juce::jmax (0.05, 3.0 / midiHz (note)) * sr);
+        const auto match = [&] (int lag)
+        {
+            double xy = 0.0, xx = 1.0e-12, yy = 1.0e-12;
+            for (int i = 0; i < window; ++i)
+            {
+                const double a = x[(size_t) (start + i)], b = x[(size_t) (start + i + lag)];
+                xy += a * b; xx += a * a; yy += b * b;
+            }
+            return xy / std::sqrt (xx * yy);
+        };
+        int best = (int) period;
+        double top = -2.0;
+        for (int lag = (int) (period / 1.5); lag <= (int) (period * 1.5) + 1; ++lag)
+            if (const double m = match (lag); m > top) { top = m; best = lag; }
+        const double a = match (best - 1), c = match (best + 1), curve = a - 2.0 * top + c;
+        const double lag = best + (curve < 0.0 ? 0.5 * (a - c) / curve : 0.0);
+        return 1200.0 * std::log2 (period / lag);
+    }
+
+    void testVersion19()
+    {
+        std::cout << "Wind Morph 1.9: breath you can hear, fuller reeds" << std::endl;
+        const auto hold = [] (int n, float vel) { return [n, vel] (double t, wm::WindEngine& e) { if (now (t, 0.0)) e.noteOn (n, vel); }; };
+        const auto level = [] (const std::vector<float>& x, double sr) { return 20.0 * std::log10 (rmsOf (x, (int) (1.2 * sr), (int) (0.8 * sr))); };
+
+        // 1. Soft notes are really softer, on every instrument, in tune, at every sample rate; a
+        // velocity of 0.8 is as loud as on 1.8, so a project moved to 1.9 keeps its balance.
+        for (const double sr : { 44100.0, 48000.0, 96000.0 })
+        {
+            juce::String flat, moved, offPitch;
+            double least = 100.0;
+            for (const auto& def : wm::instrumentLibrary())
+            {
+                wm::NoteRange r;
+                wm::traditionalRange (def.name, r);
+                const bool freeReed = std::string (def.name) == "Hulusi" || std::string (def.name) == "Bawu" || std::string (def.name) == "Sheng";
+                for (int n : { r.low, r.low + 5, (r.low + r.high) / 2, r.high - 2 })
+                {
+                    const juce::String where = " " + juce::String (def.name) + " " + juce::String (n);
+                    const auto soft = playSound (def.name, def.name, 9, 2.1, hold (n, 0.1f), {}, steady, sr),
+                               usual = playSound (def.name, def.name, 9, 2.1, hold (n, 0.8f), {}, steady, sr),
+                               loud = playSound (def.name, def.name, 9, 2.1, hold (n, 1.0f), {}, steady, sr),
+                               before = playSound (def.name, def.name, 8, 2.1, hold (n, 0.8f), {}, steady, sr);
+                    const double span = level (loud, sr) - level (soft, sr);
+                    if (! freeReed) least = juce::jmin (least, span);
+                    if (span < (freeReed ? 4.0 : 7.0) || span > 18.0) flat << where << "=" << juce::String (span, 1) << "dB";
+                    if (std::abs (level (usual, sr) - level (before, sr)) > 1.5) moved << where;
+                    for (const auto* x : { &soft, &loud })
+                    {
+                        double cents = 0.0;
+                        for (double at : { 1.2, 1.35, 1.5, 1.65, 1.8 })
+                            cents += centsNear (*x, at, sr, n) / 5.0;
+                        if (std::abs (cents) > 12.0) offPitch << where << "=" << juce::String (cents, 0) << "c";
+                    }
+                }
+            }
+            const juce::String at = juce::String (sr / 1000.0, 1) + " kHz: ";
+            check (flat.isEmpty(), at + "a hard note is at least 7 dB louder than a soft one (free reeds 4; least " + juce::String (least, 1) + ")" + flat);
+            check (moved.isEmpty(), at + "a note at velocity 0.8 is as loud as on 1.8" + moved);
+            check (offPitch.isEmpty(), at + "soft and loud notes are in tune" + offPitch);
+        }
+
+        // 2. A swell on the breath controller is heard, without steps.
+        {
+            bool ok = true;
+            for (const char* name : { "Flute", "Oboe", "Trumpet" })
+            {
+                const auto x = playSound (name, name, 9, 3.0, [] (double t, wm::WindEngine& e)
+                {
+                    e.setController (juce::jlimit (0.2f, 1.0f, (float) (0.2 + 0.4 * (t - 0.8))));
+                    if (now (t, 0.0)) e.noteOn (72, 0.8f);
+                }, {}, [] (wm::InstrumentParams& p, wm::PerformanceParams& q) { steady (p, q); q.breathSource = wm::BreathSource::breathCC; });
+                double worst = 0.0;
+                for (int i = 38400; i + 4800 < (int) x.size(); i += 2400)
+                    worst = juce::jmax (worst, std::abs (20.0 * std::log10 (rmsOf (x, i + 2400, 2400) / rmsOf (x, i, 2400))));
+                const double rise = 20.0 * std::log10 (rmsOf (x, 134400, 4800) / rmsOf (x, 33600, 4800));
+                ok = ok && rise > 10.0 && worst < 3.0;
+            }
+            check (ok, "a swell on the breath controller rises more than 10 dB, smoothly");
+        }
+
+        // 3. Conical reeds sound their even harmonics; the clarinet keeps its hollow tone but isn't sterile.
+        {
+            bool cones = true, clarinet = true;
+            for (const auto& [name, n] : { std::pair<const char*, int> { "Alto Sax", 61 }, { "Oboe", 64 }, { "Bassoon", 48 } })
+            {
+                const double was = harmonicDb (playSound (name, name, 8, 2.1, hold (n, 0.8f), {}, steady), 1.4, n, 2),
+                             is = harmonicDb (playSound (name, name, 9, 2.1, hold (n, 0.8f), {}, steady), 1.4, n, 2);
+                std::cout << "        " << name << " second harmonic " << juce::String (was, 0) << " -> " << juce::String (is, 0) << " dB" << std::endl;
+                cones = cones && is > was + 8.0 && is < 6.0;
+            }
+            for (int n : { 52, 60, 67 })
+            {
+                const auto x = playSound ("Clarinet", "Clarinet", 9, 2.1, hold (n, 0.8f), {}, steady);
+                const double h2 = harmonicDb (x, 1.4, n, 2), h3 = harmonicDb (x, 1.4, n, 3);
+                clarinet = clarinet && h2 > -40.0 && h2 < h3 - 4.0;
+            }
+            check (cones, "sax, oboe and bassoon gain at least 8 dB of second harmonic, without jumping to the octave");
+            check (clarinet, "the clarinet's low notes have some even harmonics, still well under the odd ones");
+        }
+
+        // 4. Rough treatment stays finite and dies away.
+        {
+            bool finite = true, silent = true;
+            const auto& lib = wm::instrumentLibrary();
+            for (int run = 0; run < 60; ++run)
+            {
+                const double sr = run % 3 == 0 ? 44100.0 : run % 3 == 1 ? 48000.0 : 96000.0;
+                juce::Random rng (500 + run);
+                const auto& a = lib[(size_t) rng.nextInt ((int) lib.size())];
+                const auto& b = lib[(size_t) rng.nextInt ((int) lib.size())];
+                const auto x = playSound (a.name, b.name, 9, 5.0, [&] (double t, wm::WindEngine& e)
+                {
+                    if (t > 2.0) { e.allNotesOff(); return; }
+                    if (rng.nextFloat() < 0.02f) e.noteOn (24 + rng.nextInt (84), rng.nextFloat());
+                    if (rng.nextFloat() < 0.01f) e.allNotesOff();
+                    if (rng.nextFloat() < 0.01f) e.setPitchBend (rng.nextFloat() * 2.0f - 1.0f);
+                    if (rng.nextFloat() < 0.01f) e.setController (rng.nextFloat());
+                    if (rng.nextFloat() < 0.01f) e.setMorph (rng.nextFloat());
+                }, {}, [&] (wm::InstrumentParams& p, wm::PerformanceParams& q)
+                {
+                    for (float* v : { &p.breath, &p.bore, &p.embouchure, &p.brightness, &p.damping, &p.noise, &p.chiff, &p.buzz })
+                        *v = rng.nextBool() ? (rng.nextBool() ? 1.0f : 0.0f) : rng.nextFloat();
+                    p.attack = rng.nextBool() ? 2.0f : 800.0f;
+                    q.mono = rng.nextBool();
+                    q.velocitySens = rng.nextFloat();
+                    q.breathSource = rng.nextBool() ? wm::BreathSource::breathCC : wm::BreathSource::velocity;
+                }, sr);
+                for (float v : x) finite = finite && std::isfinite (v);
+                silent = silent && rmsOf (x, (int) (4.8 * sr), (int) (0.2 * sr)) < 1.0e-3;
+            }
+            check (finite && silent, "random playing at extreme settings stays finite and falls silent when the keys are released");
+        }
+
+        // 5. A project keeps its sound: 1.8 in, 1.8 out.
+        {
+            WindMorphProcessor proc, other;
+            proc.setSoundVersion (8);
+            juce::MemoryBlock state;
+            proc.getStateInformation (state);
+            other.setStateInformation (state.getData(), (int) state.getSize());
+            check (WindMorphProcessor().getSoundVersion() == 9 && other.getSoundVersion() == 8, "new instances play 1.9; a project on sound 1.8 stays on 1.8");
         }
     }
 #endif
@@ -2078,6 +2258,9 @@ int main (int argc, char* argv[])
     testInstruments (9);
     testMorphs (9);
     testVersion18();
+    testInstruments (10);
+    testMorphs (10);
+    testVersion19();
 #endif
     testEditor (outDir);
 

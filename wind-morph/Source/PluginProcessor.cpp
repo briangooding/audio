@@ -734,6 +734,7 @@ void WindMorphProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::M
 #endif
     perf.tongued = sound >= 7;
     perf.poised = sound >= 8;
+    perf.dynamics = sound >= 9;
     engine.setPerformance (perf);
     engine.setInstruments (readSlot (0), readSlot (1));
 

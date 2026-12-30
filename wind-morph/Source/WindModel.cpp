@@ -68,6 +68,13 @@ namespace
     float smoothStep (float x) noexcept                 { return x * x * (3.0f - 2.0f * x); }
     float softStart (float attackMs, float fullMs) noexcept { return clamp01 (fullMs / std::max (1.0f, attackMs)); }   // 1 for a quick attack, towards 0 for a slow one
 
+    // Sound 1.9: how much louder (dB per dB of breath) and brighter each family gets as
+    // it's blown harder. Set by hand so a soft note is about 10 dB under a loud one at the
+    // default Velocity Sens; not fitted to recordings.
+    constexpr std::array<float, numExciters> breathLoudness { 1.5f, 1.3f, 1.2f };
+    constexpr std::array<float, numExciters> breathShine    { 0.5f, 0.6f, 0.8f };
+    constexpr float usualBreath = 0.88f;     // velocity 0.8 at the default Velocity Sens keeps its level
+
     // Wind Morph 3: scale degrees of a tradition.
     int degreeOf (int note, int tonic) noexcept         { return ((note - tonic) % 12 + 12) % 12; }
     bool isOpen (const Tradition& t, int note, int tonic) noexcept { return ((t.openNotes >> degreeOf (note, tonic)) & 1) != 0; }
@@ -345,6 +352,8 @@ void WindVoice::reset()
     for (auto& r : ref) { r.sample = nullptr; r.pos = 0.0; r.fade = 1.0f; }
     refRestart = false;
     breathWob = wobTarget = onsetCents = dip = 0.0f;
+    breathGain = highGain = 1.0f;
+    breathLow = 0.0f;
     wobTimer = 0.0f;
     noteBreath = 1.0f;
     east = {};
@@ -469,9 +478,24 @@ void WindVoice::updateCoefficients (const ControlFrame& c) noexcept
         const float cone = 1.0f - clamp01 (p.bore);
         reedHalfGain = 1.0f - 0.5f * cone;
         reedFullGain = 0.5f * cone;
+        if (c.perf.dynamics)
+        {
+            // Read at both points, a tube returns even harmonics at (full - half): that
+            // cancels them even in a full cone. Sound 1.9 moves over to the full
+            // length (nearly) alone, so a cone's even harmonics are about as strong as its odd ones.
+            const float x = clamp01 ((cone - 0.1f) / 0.5f), open = smoothStep (x);
+            reedFullGain = lerp (0.5f * cone, 0.95f, open);
+            reedHalfGain = 1.0f - reedFullGain;
+        }
         reedTongue = 0.05f + 0.2f * (1.0f - cone) * (1.0f - cone);   // a cone answers more strongly, so it needs less
         if (c.perf.poised)   // the lowest cones (bassoon) roar if pushed; higher ones need more
             reedTongue = 0.05f + 0.1f * cone * clamp01 ((f - 110.0f) / 40.0f) + 0.33f * (1.0f - cone) * (1.0f - cone);
+        if (c.perf.dynamics)
+        {
+            // Read at its full length, a cone fills more slowly, so the reed is pushed harder to start it.
+            const float x = clamp01 ((cone - 0.1f) / 0.5f);
+            reedTongue *= lerp (1.0f, 3.3f, smoothStep (x));
+        }
 
         // A cone is kept darker relative to its note (and capped), or low
         // notes prefer their second mode.
@@ -482,6 +506,10 @@ void WindVoice::updateCoefficients (const ControlFrame& c) noexcept
                                                 * (1.0 - 0.75 * guard[reedModel]));
         reedLoss.setPole (pole);
         reedDC.r = (float) std::exp (-2.0 * (double) pi * (1.0 + 29.0 * (double) cone) / sr);   // only the cone's path builds up DC
+        if (c.perf.dynamics)
+            // Kept well under the note: a low cut close to it turns the fundamental's phase, which
+            // pulled the lowest sax and bassoon notes out of tune with their own overtones.
+            reedDC.r = (float) std::exp (-2.0 * (double) pi * std::min (1.0 + 29.0 * (double) cone, 0.06 * (double) f) / sr);
         reedLoopGain = lerp (0.95f, 0.98f, cone) * (1.0f - 0.06f * p.damping) * (0.5f + 0.5f * liveLoss);
         reedSlope = -0.44f + 0.12f * pressure - 0.05f * (p.embouchure - 0.5f);
         reedLen = std::max (6.0f, (float) (sr / f) - onePolePhaseDelay (pole, sr, f));
@@ -1014,6 +1042,7 @@ void WindVoice::updateRadiation (const ControlFrame& c) noexcept
         for (size_t i = 0; i < 3; ++i)
             f[2 + i].setPeak (sr, r->peakHz[i], r->peakQ[i], r->peakDb[i]);
         f[5].setLowPass (sr, r->lpHz, r->lpQ);
+        evenHP[k].reset();
         for (auto& b : f)
             b.reset();
         radPitch = -1000.0f;   // work out the loudness again, and jump straight to it
@@ -1030,6 +1059,8 @@ void WindVoice::updateRadiation (const ControlFrame& c) noexcept
         {
             if (radNow[k] == nullptr)
                 continue;
+            if (radNow[k]->evenHigh > 0.0f)
+                evenHP[k].setHighPass (sr, std::max (800.0, 1.8 * f0), 0.6);   // above the tone holes' cutoff, and above the fundamental
             double plain = 0.0, through = 0.0;
             for (int h = 1; h <= 24 && h * f0 < 0.45 * sr; ++h)
             {
@@ -1329,6 +1360,25 @@ void WindVoice::render (float* out, int numSamples, const ControlFrame& c,
     const float overblown = clamp01 ((breathTarget - 0.88f) / 0.10f);
     const float flowCoef = timeCoef (sr, 45.0f);
 
+    const bool shaped = c.perf.dynamics;
+    float gainTarget = 1.0f, highTarget = 1.0f;
+    if (shaped)
+    {
+        const float push = std::log (std::clamp (breathTarget / std::max (0.05f, p.breath * usualBreath * noteBreath), 0.1f, 1.5f));
+        const float loose = 1.0f - 0.6f * east.freeReed;   // a free reed's loudness hardly follows the breath
+        float loud = 0.0f, shine = 0.0f, total = 1.0e-6f;
+        for (size_t m = 0; m < (size_t) numExciters; ++m)
+        {
+            loud += c.weights[m] * breathLoudness[m];
+            shine += c.weights[m] * breathShine[m];
+            total += c.weights[m];
+        }
+        gainTarget = std::exp (push * loose * loud / total);
+        highTarget = std::exp (push * loose * shine / total);
+        breathPole = lowpassPole (sr, 3.0 * (double) currentFreq);
+        if (envelope < 0.02f) { breathGain = gainTarget; highGain = highTarget; }
+    }
+
     // How fast the measured radiation's gain follows a new note. It can be over 30 dB
     // more on a low note, so in sound 1.8 it falls at once for a higher note and
     // rises no faster than a lower one fills the tube.
@@ -1387,6 +1437,16 @@ void WindVoice::render (float* out, int numSamples, const ControlFrame& c,
         if (wJet > 0.0f)  { const float s = tickJet  (blow * (0.95f + 0.35f * pressure));  intonation[jetModel].process (s);  y += wJet * holdLevel (jetModel, s); }
         if (wReed > 0.0f) { const float s = tickReed (blow * (0.42f + 0.38f * pressure)); intonation[reedModel].process (s); y += wReed * holdLevel (reedModel, s); }
         if (wLip > 0.0f)  { const float s = tickLips (blow * (0.60f + 0.50f * pressure));  intonation[lipModel].process (s);  y += wLip * holdLevel (lipModel, s); }
+
+        if (shaped)
+        {
+            // How hard the player blows, as loudness and brightness: the waveguides
+            // settle at nearly the same swing whatever the breath, the jet most.
+            breathLow = (1.0f - breathPole) * y + breathPole * breathLow;
+            breathGain += (gainTarget - breathGain) * pressureCoef;
+            highGain += (highTarget - highGain) * pressureCoef;
+            y = breathGain * (breathLow + highGain * (y - breathLow));
+        }
 
         float airPulse = 1.0f, membrane = 0.0f;
         if (live.on)
@@ -1487,12 +1547,15 @@ void WindVoice::render (float* out, int numSamples, const ControlFrame& c,
                 if (radNow[k] != nullptr)
                 {
                     const float even = radNow[k]->even;
-                    if (even > 0.0f || radBreath[k] > 0.0f)
+                    const float evenHigh = radNow[k]->evenHigh;
+                    if (even > 0.0f || radBreath[k] > 0.0f || evenHigh > 0.0f)
                     {
                         // Scaled to the tone's own level, so soft and loud notes keep the same balance.
                         evenEnv[k] += (std::abs (yk) - evenEnv[k]) * 0.002f;
                         const float a = evenEnv[k] * 1.5708f + 1.0e-5f;
                         float add = even * yk * yk / a;
+                        if (evenHigh > 0.0f)
+                            add += evenHigh * yk * evenHP[k].process (yk) / a;
                         if (radBreath[k] > 0.0f)
                         {
                             radSeed = radSeed * 1664525u + 1013904223u;

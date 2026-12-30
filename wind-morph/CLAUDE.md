@@ -76,7 +76,11 @@ patch format, saved-state type or sound):
   step (the `setTarget` after `alignPhases`' nudge). No new parameters. Its constants were searched on the model's own behavior,
   **not** fitted to recordings. Never call them measured. Compare settled tones by the median of several takes with
   different noise: many notes have two settled tones, so single takes mislead.
+- **Wind Morph 1.9.0** (still `WM_VARIANT 5`): sound 1.9, behind `PerformanceParams::dynamics`. The breath sets loudness and brightness
+  after the waveguides (`breathLoudness`, `breathShine`; velocity 0.8 keeps 1.8's level). Cones read the bore at its full length
+  (`reedFullGain`), with a lower low cut (`reedDC`) and a firmer start (`reedTongue`). `Radiation::evenHigh` gives the clarinet high even harmonics. `findRadiation` has `since = 9` entries (the same filters,
+  new trims) **before** the older ones: the first match wins. All set by hand; never call them measured. No new parameters.
 - **`reference-samples/`** ship in the download, not inside the plugin. Only CC0 or CC BY recordings, with credit in
   `CREDITS.md` (written by `make_reference.py`). Never Pianobook samples: its license forbids sharing or re-synthesis.
 
-The next sound change is **Wind Morph 1.9.0** (sound 1.9), in the same plugin.
+The next sound change is **Wind Morph 1.10.0** (sound 1.10), in the same plugin.

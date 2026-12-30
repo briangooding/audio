@@ -53,7 +53,7 @@ int main (int argc, char** argv)
     for (int n : notes)
     {
         WindEngine e; e.prepare (sr);
-        PerformanceParams perf; perf.enhanced = true; perf.eastern = true; perf.drone = 0.0f; perf.measured = measured; perf.living = getenv ("WM_LIVING") != nullptr; perf.tongued = getenv ("WM_TONGUED") != nullptr; perf.poised = getenv ("WM_POISED") != nullptr;
+        PerformanceParams perf; perf.enhanced = true; perf.eastern = true; perf.drone = 0.0f; perf.measured = measured; perf.living = getenv ("WM_LIVING") != nullptr; perf.tongued = getenv ("WM_TONGUED") != nullptr; perf.poised = getenv ("WM_POISED") != nullptr; perf.dynamics = getenv ("WM_DYNAMICS") != nullptr;
         e.setInstruments (p, p); e.setPerformance (perf);
         e.setTraditions (findTradition (def.name), findTradition (def.name)); e.setRadiations (rad, rad);
         e.reset();
