@@ -16,19 +16,25 @@ def spec(x):
     return 10*np.log10(B+1e-12)
 def dist(x,y):
     A,B=spec(x),spec(y); A-=A.max();B-=B.max(); w=(A>-55)|(B>-55); d=np.maximum(A,-65)-np.maximum(B,-65); return np.sqrt((d[w]**2).mean())
+def files(root,c,zi,li):
+    lay=c['layers'][zi] if isinstance(c['layers'][0],list) else c['layers']; z=c['zones'][zi][0]
+    return sorted(glob.glob(f"{root}/{c['files'].format(z=z,v=lay[li].format(z=z))}"))
+al=lambda x:x[max(0,np.argmax(abs(x)>abs(x).max()*.02)-24):]
+def pitches(n):
+    import re
+    return [float(v) for v in re.findall(r'\{([\d.e+]+)f?,\d+,\d+,\d+,'+n+r'\dVel',open(HDR).read())]
+HDR='../Source/Measured.h'
 if __name__=='__main__':
-  import struct
   root=sys.argv[1]
-  hdr=open('../Source/Measured.h').read(); import re
   for n,c in CFG.items():
-    hz=[float(v) for v in re.findall(r'\{ ([\d.e+]+)f?, \d+, '+n,hdr)]
-    for li,(lay,vel) in enumerate(zip(c['layers'],[.2,.55,1.])):
+    hz=pitches(n); vel=c.get('vel',[.2,.55,1.]); line=[]
+    for li,v in enumerate(vel):
+      if n=='Saron' and li<2: continue
       o,w,rr=[],[],[]
-      for zi,(z,) in enumerate(c['zones']):
-        xs=[load(p) for p in sorted(glob.glob(f"{root}/{c['files'].format(z=z,v=lay)}"))]
-        h=hz[zi]
-        a=load_=render('old',[(n,h if n!='Snare' else 0,vel,.01)])[:,0]; bs=[render('new',[(n,h if n!='Snare' else 0,vel,.01)]).mean(1) for _ in range(6)]
-        al=lambda x:x[max(0,np.argmax(abs(x)>abs(x).max()*.02)-24):]
-        for x in xs: o.append(dist(x,al(a))); w.append(np.mean([dist(x,al(b)) for b in bs]))
-        if len(xs)>1: rr.append(dist(xs[0],xs[1]))
-      print('%-8s %-5s old %.1f  new %.1f  two real takes %s'%(n,lay,np.mean(o),np.mean(w),'%.1f'%np.mean(rr) if rr else 'n/a'))
+      for zi in range(len(c['zones'])):
+        xs=[load(p) for p in files(root,c,zi,li)]; h=hz[zi] if n!='Snare' else 0
+        a=al(render('old',[(n,h,v,.01)])[:,0]); bs=[al(render('new',[(n,h,v,.01)]).mean(1)) for _ in range(5)]
+        for x in xs: o.append(dist(x,a)); w.append(np.mean([dist(x,b) for b in bs]))
+        for i in range(1,len(xs)): rr.append(dist(xs[0],xs[i]))
+      line.append('%.1f>%.1f%s'%(np.mean(o),np.mean(w),' (takes %.1f)'%np.mean(rr) if rr else ''))
+    print('%-10s soft to loud, old>new: '%n+'  '.join(line),flush=True)
